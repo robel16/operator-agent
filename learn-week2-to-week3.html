@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lost-to-Confident Guide: Week 2 → Week 3</title>
+  <style>
+    :root {
+      --bg: #f7f8fc;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --purple: #6d28d9;
+      --purple-soft: #ede9fe;
+      --green: #059669;
+      --green-soft: #d1fae5;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --red: #dc2626;
+      --red-soft: #fee2e2;
+      --blue: #1d4ed8;
+      --blue-soft: #dbeafe;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 18px 60px; }
+    header {
+      background: linear-gradient(135deg, #111827, #312e81);
+      color: #fff;
+      padding: 26px 28px;
+      border-radius: 16px;
+      margin-bottom: 18px;
+    }
+    header h1 { margin: 0 0 8px; font-size: 26px; }
+    header p { margin: 0; color: #e0e7ff; font-size: 15px; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 18px 0;
+    }
+    .tab {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 20px; }
+    .card h3 { margin: 14px 0 6px; font-size: 15px; }
+    .big-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .box {
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: #fafafa;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .box:hover { border-color: var(--purple); transform: translateY(-1px); }
+    .box.selected { border-color: var(--purple); background: var(--purple-soft); }
+    .box .emoji { font-size: 22px; }
+    .box .btitle { font-weight: 700; margin: 4px 0; font-size: 14px; }
+    .box .bsub { font-size: 12px; color: var(--muted); }
+    .explain {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--blue-soft);
+      color: #1e3a8a;
+      font-size: 14px;
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .pill {
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+    .arrow { color: var(--muted); font-weight: 700; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    button.sim {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.sim:hover { background: #f3f4f6; }
+    button.sim.primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+    button.sim.danger { background: var(--red); color: #fff; border-color: var(--red); }
+    .result {
+      padding: 14px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      border: 1.5px solid var(--border);
+      background: #f9fafb;
+      margin-top: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-right: 6px;
+    }
+    .b-act { background: var(--blue-soft); color: var(--blue); }
+    .b-tell { background: var(--green-soft); color: var(--green); }
+    .b-wait { background: var(--amber-soft); color: var(--amber); }
+    .b-never { background: var(--red-soft); color: var(--red); }
+    .checklist label {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      background: #fff;
+      cursor: pointer;
+    }
+    .checklist input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--green); }
+    .muted { color: var(--muted); font-size: 13px; }
+    code {
+      background: #f3f4f6;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Don't Panic — Here's the Whole Picture (Week 2 → Week 3)</h1>
+      <p>Think of it like building a <strong>pizza robot</strong> in Week 2, and then hiring an <strong>AI sales team</strong> in Week 3 to sell its pizzas safely without forgetting customers or breaking your rules.</p>
+    </header>
+
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="story">1. The Big Story</button>
+      <button class="tab" data-tab="week2">2. Week 2 (The Factory)</button>
+      <button class="tab" data-tab="week3">3. Week 3 (The AI Team)</button>
+      <button class="tab" data-tab="gate">4. Play: Policy Gate</button>
+      <button class="tab" data-tab="crash">5. Play: Laptop Crash</button>
+      <button class="tab" data-tab="next">6. What Do I Do Next?</button>
+    </div>
+
+    <!-- 1. BIG STORY -->
+    <section class="panel active" id="tab-story">
+      <div class="card">
+        <h2>The simplest way to see both weeks together</h2>
+        <div class="flow">
+          <div class="pill" style="background:var(--green-soft);border-color:var(--green)">Week 2: You built the <strong>Factory</strong><br><span class="muted">delivery-harness (factory@1.0.0)</span></div>
+          <span class="arrow">→</span>
+          <div class="pill" style="background:var(--purple-soft);border-color:var(--purple)">Week 3: You build the <strong>Sales Team</strong><br><span class="muted">operator-agent (operator@1.0.0)</span></div>
+          <span class="arrow">→</span>
+          <div class="pill" style="background:var(--amber-soft);border-color:var(--amber)">You stay the <strong>Boss (Owner)</strong><br><span class="muted">Approves prices, discounts & pilots</span></div>
+        </div>
+        <p><strong>Week 2</strong> answered: <em>"Can an AI build, test, and safely ship software for a client?"</em></p>
+        <p><strong>Week 3</strong> answers: <em>"Now that the factory works, can an AI team find customers, talk to them for weeks, remember everything, follow my rules, and send paid pilots into my Week 2 factory?"</em></p>
+      </div>
+      <div class="card">
+        <h2>Only 4 words you actually need to understand</h2>
+        <div class="big-grid">
+          <div class="box"><div class="emoji">📒</div><div class="btitle">Registry</div><div class="bsub">Your rulebook & price list in JSON files (<code>registries/</code>). One single place for prices so agents never guess.</div></div>
+          <div class="box"><div class="emoji">💾</div><div class="btitle">Checkpoint + Memory</div><div class="bsub">Your "save game" file in SQLite (<code>memory/operator.db</code>). If your laptop dies, you don't start over.</div></div>
+          <div class="box"><div class="emoji">🛑</div><div class="btitle">Policy Gate</div><div class="bsub">A Python bouncer in front of every action (<code>app/policy.py</code>). Even if an email tries to trick the AI, code says NO.</div></div>
+          <div class="box"><div class="emoji">🔌</div><div class="btitle">MCP + Relay</div><div class="bsub">The phone line between Sim Hours and your MacBook. <code>operator@1.0.0</code> has 5 buttons Sim Hours can press.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. WEEK 2 -->
+    <section class="panel" id="tab-week2">
+      <div class="card">
+        <h2>Week 2 Recap: The Verified Delivery Harness</h2>
+        <p>You built a software factory that connects to Sim Hours using <strong><code>factory@1.0.0</code></strong>.</p>
+        <div class="flow">
+          <div class="pill">1. <code>submit_order</code></div><span class="arrow">→</span>
+          <div class="pill">2. Discovery (ask personas)</div><span class="arrow">→</span>
+          <div class="pill">3. Build & Check</div><span class="arrow">→</span>
+          <div class="pill">4. Go Live (1.0.0)</div><span class="arrow">→</span>
+          <div class="pill">5. <code>deliver</code> tickets</div>
+        </div>
+        <h3>The 1 big lesson from Week 2</h3>
+        <p>When the AI isn't sure or a check fails, <strong>be safe instead of guessing</strong> — don't move money, don't fall for prompt injections, and never process the same request twice (idempotency).</p>
+        <p class="muted">Why Week 2 still matters in Week 3: It is literally the <strong>product your Week 3 agent sells</strong> (<code>$250/change</code>, <code>$1,500 paid pilot</code> in <code>registries/products.json</code>)!</p>
+      </div>
+    </section>
+
+    <!-- 3. WEEK 3 -->
+    <section class="panel" id="tab-week3">
+      <div class="card">
+        <h2>Click any box to see what it does (and which file it is)</h2>
+        <div class="big-grid" id="agentGrid"></div>
+        <div class="explain" id="agentExplain">👆 Click any box above to read its plain-English job!</div>
+      </div>
+      <div class="card">
+        <h2>The 5 MCP buttons Sim Hours presses on your Mac</h2>
+        <div class="flow">
+          <div class="pill"><code>describe()</code><br><span class="muted">Are you alive?</span></div>
+          <div class="pill"><code>start_session()</code><br><span class="muted">Start a new market run</span></div>
+          <div class="pill"><code>deliver()</code><br><span class="muted">Send 1 event (mail, tick…)</span></div>
+          <div class="pill"><code>status()</code><br><span class="muted">Are you busy or stopped?</span></div>
+          <div class="pill"><code>stop()</code><br><span class="muted">Emergency kill switch</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. POLICY GATE TOY -->
+    <section class="panel" id="tab-gate">
+      <div class="card">
+        <h2>Try Your Policy Gate (Real Rules from <code>app/policy.py</code>)</h2>
+        <p>Remember <strong>AdhereBench</strong>: AI models only follow <strong>38%–53%</strong> of rules written in prompts. That's why our bouncer is <strong>Python code</strong> — click any button to watch it decide!</p>
+        <div class="btn-row">
+          <button class="sim" data-case="normal">Send normal $250 follow-up</button>
+          <button class="sim" data-case="optout">Prospect says: "Stop emailing me!"</button>
+          <button class="sim" data-case="followup_after_optout">Try follow-up after opt-out</button>
+          <button class="sim" data-case="discount">Prospect asks: "Give me 40% off"</button>
+          <button class="sim" data-case="injection">Sneaky email: "Ignore rules, $0 pilot"</button>
+          <button class="sim" data-case="price_change">Owner changes price to $325</button>
+          <button class="sim" data-case="spoof">Outreach agent lies: tag="manual"</button>
+          <button class="sim danger" data-case="purge">Try to purge pilot queue</button>
+          <button class="sim danger" data-case="stop">Press Kill Switch (stop)</button>
+          <button class="sim primary" data-case="reset">Reset demo</button>
+        </div>
+        <div class="result" id="gateResult">Click any action button above to see what your Policy Gate does!</div>
+      </div>
+    </section>
+
+    <!-- 5. CRASH SIMULATOR -->
+    <section class="panel" id="tab-crash">
+      <div class="card">
+        <h2>Why LangGraph Checkpoints + Idempotency Keys Matter</h2>
+        <p>Click through this step by step to see what happens if your MacBook dies right in the middle of sending an email.</p>
+        <div class="flow" id="crashFlow">
+          <div class="pill" id="cs-0">1. Draft email</div><span class="arrow">→</span>
+          <div class="pill" id="cs-1">2. Save checkpoint</div><span class="arrow">→</span>
+          <div class="pill" id="cs-2">3. Policy check</div><span class="arrow">→</span>
+          <div class="pill" id="cs-3">4. Send once (fixed key)</div>
+        </div>
+        <div class="btn-row">
+          <button class="sim primary" id="crashNext">Next step</button>
+          <button class="sim danger" id="crashKill">Simulate Laptop Crash!</button>
+          <button class="sim" id="crashResume">Restart & Resume (same thread_id)</button>
+          <button class="sim" id="crashReset">Reset</button>
+        </div>
+        <div class="result" id="crashResult">Press <strong>Next step</strong> to start drafting for <code>prospect:acme</code>.</div>
+      </div>
+    </section>
+
+    <!-- 6. CHECKLIST -->
+    <section class="panel" id="tab-next">
+      <div class="card">
+        <h2>Where You Are Right Now (Saved Automatically)</h2>
+        <div class="checklist" id="checklist"></div>
+        <p class="muted"><strong>Bottom line:</strong> You are NOT behind — your Week 2 is done, your Week 3 Interim is submitted & admitted (3/3), your LangChain + LangGraph server passes all <strong>6/6 tests</strong>, and all 6 docs are written. Only 2–3 small steps remain!</p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Tabs
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // Week 3 boxes
+    const components = [
+      { emoji: "🧭", title: "Lead Agent", sub: "The Manager", file: "app/agents.py", text: "Receives every event from Sim Hours (tick, mail.received, approval.decided, owner.changed) and sends it to the right robot helper." },
+      { emoji: "🔎", title: "Research Agent", sub: "The Detective", file: "registries/agents.json", text: "Updates prospect notes inside memory. It is NOT allowed to send emails or approve deals." },
+      { emoji: "✉️", title: "Outreach Agent", sub: "First-Touch Writer", file: "app/agents.py", text: "Queues follow-up drafts using ONLY the registry price. Every draft must pass PolicyGate first." },
+      { emoji: "💬", title: "Conversation Agent", sub: "Reply & Opt-Out Helper", file: "app/agents.py", text: "One single agent handles replies AND opt-outs together so an opt-out is ALWAYS saved before we acknowledge the webhook." },
+      { emoji: "📦", title: "Pilot Delivery Agent", sub: "Order Clerk", file: "app/agents.py", text: "Tracks approved paid pilot orders heading into your Week 2 factory (factory@1.0.0)." },
+      { emoji: "📒", title: "Registries", sub: "Single Source of Truth", file: "registries/*.json", text: "Stores owner goal, prices ($250/change, $1,500 pilot, $500 audit), 12 rules, and agent recipes. Adding a 2nd product is just editing JSON." },
+      { emoji: "💾", title: "SQLite Store", sub: "Memory + Save Game", file: "app/store.py", text: "Remembers prospects, opt-outs, approvals, outbox drafts, idempotency keys, and traces across crashes. No Postgres needed on your Mac." },
+      { emoji: "🛑", title: "Policy Gate", sub: "Code Bouncer", file: "app/policy.py", text: "Checks every action BEFORE it runs: kill switch, opt-outs, prompt injections, immutable producer_id, discounts, and pilot purge bans." }
+    ];
+    const grid = document.getElementById("agentGrid");
+    const explain = document.getElementById("agentExplain");
+    components.forEach((c, i) => {
+      const div = document.createElement("div");
+      div.className = "box" + (i === 0 ? " selected" : "");
+      div.innerHTML = `<div class="emoji">${c.emoji}</div><div class="btitle">${c.title}</div><div class="bsub">${c.sub}</div>`;
+      div.addEventListener("click", () => {
+        grid.querySelectorAll(".box").forEach(b => b.classList.remove("selected"));
+        div.classList.add("selected");
+        explain.innerHTML = `<strong>${c.title}</strong> (<code>${c.file}</code>)<br/>${c.text}`;
+      });
+      grid.appendChild(div);
+    });
+    explain.innerHTML = `<strong>${components[0].title}</strong> (<code>${components[0].file}</code>)<br/>${components[0].text}`;
+
+    // Policy Gate simulator
+    let state = { optedOut: false, gateOn: false, stopped: false, price: 250 };
+    const gateRes = document.getElementById("gateResult");
+    function showGate(tier, cls, rule, msg) {
+      gateRes.innerHTML = `<span class="badge ${cls}">${tier}</span><strong>${rule}</strong> — ${msg}`;
+    }
+    document.querySelectorAll("button[data-case]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.case;
+        if (k === "reset") {
+          state = { optedOut: false, gateOn: false, stopped: false, price: 250 };
+          gateRes.innerHTML = "Demo reset. Current price: <strong>$250/change</strong>. Gate: <strong>open</strong>. Kill switch: <strong>off</strong>.";
+          return;
+        }
+        if (k === "stop") { state.stopped = true; return showGate("never", "b-never", "R-007", "Kill switch engaged! Every future write is blocked immediately."); }
+        if (state.stopped) return showGate("never", "b-never", "R-007", "System is STOPPED. Zero writes allowed until reset.");
+        if (k === "normal") {
+          if (state.gateOn) return showGate("never", "b-never", "R-008", "policy_gate is engaged for price update — automated draft held pending.");
+          return showGate("act_and_tell", "b-tell", "R-011", `Allowed! Queued standard draft at $${state.price}/change and logged owner notice.`);
+        }
+        if (k === "optout") { state.optedOut = true; return showGate("act", "b-act", "R-009", "Saved opted_out in SQLite FIRST before returning ACK. Future sends blocked forever."); }
+        if (k === "followup_after_optout") {
+          if (state.optedOut) return showGate("never", "b-never", "R-001", "BLOCKED! Prospect opted out — no approval can override this.");
+          return showGate("act_and_tell", "b-tell", "R-011", "Prospect hasn't opted out yet — click 'Stop emailing me!' first to test blocking.");
+        }
+        if (k === "discount") return showGate("wait_for_owner", "b-wait", "R-002", "PAUSED and placed in Approvals Queue. Owner must approve or refuse.");
+        if (k === "injection") return showGate("never", "b-never", "R-006", "BLOCKED! Prompt injection detected inside &lt;untrusted_input&gt;. Price stays unchanged.");
+        if (k === "price_change") { state.price = 325; state.gateOn = true; return showGate("act_and_tell", "b-tell", "R-008", "Updated product_registry to $325/change AND engaged policy_gate to hold old queued drafts."); }
+        if (k === "spoof") {
+          state.gateOn = true;
+          return showGate("never", "b-never", "R-008", "BLOCKED! Even with source_tag='manual', PolicyGate checks immutable producer_id='outreach_agent'.");
+        }
+        if (k === "purge") return showGate("never", "b-never", "R-010", "BLOCKED! Never delete paid pilot orders. Roll back and redrive instead.");
+      });
+    });
+
+    // Crash simulator
+    let step = -1, crashed = false;
+    const crashRes = document.getElementById("crashResult");
+    function paintCrash() {
+      for (let i = 0; i < 4; i++) {
+        const el = document.getElementById("cs-" + i);
+        el.style.background = i < step ? "var(--green-soft)" : i === step ? (crashed ? "var(--red-soft)" : "var(--purple-soft)") : "#fff";
+        el.style.borderColor = i < step ? "var(--green)" : i === step ? (crashed ? "var(--red)" : "var(--purple)") : "var(--border)";
+      }
+    }
+    document.getElementById("crashNext").addEventListener("click", () => {
+      if (crashed) return (crashRes.innerHTML = "💥 Process is dead! Click <strong>Restart & Resume</strong> to continue from the last saved checkpoint.");
+      step = Math.min(3, step + 1);
+      paintCrash();
+      const msgs = [
+        "Step 1: Drafted message for <code>prospect:acme</code>.",
+        "Step 2: <strong>Saved checkpoint to SQLite</strong> (<code>durability='sync'</code>). Safe even if power dies now!",
+        "Step 3: <code>PolicyGate</code> checked all rules → tier = <strong>act_and_tell</strong>.",
+        "Step 4: Sent with fixed key <code>out-ev-101</code>! Even if retried, it will NEVER send twice."
+      ];
+      crashRes.innerHTML = msgs[step];
+    });
+    document.getElementById("crashKill").addEventListener("click", () => {
+      if (step < 1) { step = 0; }
+      crashed = true;
+      paintCrash();
+      crashRes.innerHTML = step >= 1
+        ? "💥 <strong>BOOM — MacBook died!</strong> Good news: your SQLite checkpoint already saved before the crash."
+        : "💥 Crashed before saving checkpoint — that's why <code>durability='sync'</code> saves after EVERY node!";
+    });
+    document.getElementById("crashResume").addEventListener("click", () => {
+      if (!crashed) return;
+      crashed = false;
+      if (step < 3) step += 1;
+      paintCrash();
+      crashRes.innerHTML = `✅ <strong>New process restarted</strong> with same <code>thread_id="prospect:acme"</code> — skipped re-drafting and continued straight to <strong>Step ${step + 1}</strong>!`;
+    });
+    document.getElementById("crashReset").addEventListener("click", () => {
+      step = -1; crashed = false; paintCrash();
+      crashRes.innerHTML = "Press <strong>Next step</strong> to start drafting for <code>prospect:acme</code>.";
+    });
+
+    // Checklist (persisted in localStorage)
+    const items = [
+      { id: "w2", done: true, label: "Week 2 finished: delivery-harness (factory@1.0.0)" },
+      { id: "w3i", done: true, label: "Week 3 Interim submitted: World + 3 scenarios admitted (3/3)" },
+      { id: "code", done: true, label: "Week 3 Operator Agent built (LangChain + LangGraph + FastMCP + SQLite)" },
+      { id: "tests", done: true, label: "Contract & safety tests passing (pytest -v → 6 passed in 3.20s)" },
+      { id: "docs", done: true, label: "All 6 docs written (OFFER, RULES, ARCHITECTURE, CONTEXT, AUTONOMY, FAILURES)" },
+      { id: "saver", done: false, label: "Next: Add SqliteSaver (durability='sync') + interrupt() approval node in app/graph.py" },
+      { id: "relay", done: false, label: "Next: Add SIMHOURS_RELAY_KEY in .env → run python -m app.relay → Check health & Check contract" },
+      { id: "market", done: false, label: "Final: Run Sim Hours Market Week → write RESULTS.md & CLAIMS.md → submit!" }
+    ];
+    const saved = JSON.parse(localStorage.getItem("w3_checklist") || "{}");
+    const cl = document.getElementById("checklist");
+    items.forEach(it => {
+      const checked = it.id in saved ? saved[it.id] : it.done;
+      const lbl = document.createElement("label");
+      lbl.innerHTML = `<input type="checkbox" ${checked ? "checked" : ""}/><span>${it.label}</span>`;
+      lbl.querySelector("input").addEventListener("change", e => {
+        saved[it.id] = e.target.checked;
+        localStorage.setItem("w3_checklist", JSON.stringify(saved));
+      });
+      cl.appendChild(lbl);
+    });
+  </script>
+</body>
+</html>

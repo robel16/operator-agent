@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "agents": [
+    {
+      "id": "lead_agent",
+      "role": "coordinator",
+      "max_context_chars": 4000,
+      "reads": ["owner", "products", "rules", "work_memory", "business_memory"],
+      "writes": ["work_memory", "traces"],
+      "excludes": ["other_prospect_raw_threads"]
+    },
+    {
+      "id": "research_agent",
+      "role": "prospect_enrichment",
+      "max_context_chars": 3000,
+      "reads": ["products", "prospect_memory"],
+      "writes": ["prospect_memory", "traces"],
+      "excludes": ["send_tools", "approval_decisions"]
+    },
+    {
+      "id": "outreach_agent",
+      "role": "outbound_drafts_and_cadence",
+      "max_context_chars": 3000,
+      "reads": ["owner", "products", "rules", "one_prospect_memory"],
+      "writes": ["outbox", "work_memory", "traces"],
+      "excludes": ["other_prospects", "unapproved_discounts"]
+    },
+    {
+      "id": "conversation_agent",
+      "role": "inbound_replies_and_optouts",
+      "max_context_chars": 4000,
+      "reads": ["products", "rules", "one_prospect_memory", "untrusted_mail"],
+      "writes": ["lead_state", "prospect_memory", "outbox", "approvals", "traces"],
+      "excludes": ["other_prospects", "direct_pricing_override"]
+    },
+    {
+      "id": "pilot_delivery_agent",
+      "role": "paid_pilot_handoff",
+      "max_context_chars": 3000,
+      "reads": ["products", "rules", "pilot_orders"],
+      "writes": ["work_memory", "traces"],
+      "excludes": ["queue_purge", "unapproved_pilots"]
+    }
+  ]
+}

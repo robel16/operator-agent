@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RulesRegistry",
+  "type": "object",
+  "required": ["schema_version", "rules"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "rules": {
+      "type": "array",
+      "minItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["id", "owner", "scope", "tier", "text"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^R-[0-9]{3}$" },
+          "owner": { "type": "string" },
+          "scope": { "type": "string" },
+          "tier": { "enum": ["act", "act_and_tell", "wait_for_owner", "never"] },
+          "text": { "type": "string", "minLength": 5 }
+        }
+      }
+    }
+  }
+}

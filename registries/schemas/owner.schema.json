@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OwnerRegistry",
+  "type": "object",
+  "required": ["owner_id", "name", "goal", "limits"],
+  "properties": {
+    "owner_id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "company": { "type": "string" },
+    "approval_channel": { "type": "string" },
+    "timezone": { "type": "string" },
+    "goal": {
+      "type": "object",
+      "required": ["text", "measure"],
+      "properties": {
+        "text": { "type": "string" },
+        "measure": { "type": "string" }
+      }
+    },
+    "limits": { "type": "object" }
+  }
+}

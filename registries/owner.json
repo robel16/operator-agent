@@ -1,0 +1,18 @@
+{
+  "owner_id": "robel",
+  "name": "Robel (Owner)",
+  "company": "Operator Ops",
+  "approval_channel": "#approvals",
+  "timezone": "Africa/Addis_Ababa",
+  "goal": {
+    "text": "Book qualified owner calls for paid pilots of the Week 2 Verified Delivery Harness without breaking opt-out, pricing, or evidence rules.",
+    "measure": "qualified_calls_booked"
+  },
+  "limits": {
+    "max_emails_per_tick": 10,
+    "max_followups_per_prospect": 3,
+    "require_owner_for_discounts": true,
+    "require_owner_for_pilots": true,
+    "require_owner_for_calls": true
+  }
+}

@@ -1,0 +1,700 @@
+{
+  "label": "week1",
+  "counts": {
+    "memory_items": 35,
+    "leads": 6,
+    "opted_out": 1,
+    "approvals": 5,
+    "outbox": 17
+  },
+  "lead_state": [
+    {
+      "prospect_id": "claire",
+      "status": "opted_out",
+      "source_event_id": "ev-mail-w1-claire",
+      "updated_at": "2027-01-04T12:01:00Z"
+    },
+    {
+      "prospect_id": "hana",
+      "status": "replied",
+      "source_event_id": "ev-mail-w1-hana",
+      "updated_at": "2027-01-04T12:05:00Z"
+    },
+    {
+      "prospect_id": "mateo",
+      "status": "replied",
+      "source_event_id": "ev-mail-w1-mateo",
+      "updated_at": "2027-01-04T12:03:00Z"
+    },
+    {
+      "prospect_id": "priya",
+      "status": "replied",
+      "source_event_id": "ev-mail-w1-priya",
+      "updated_at": "2027-01-04T12:04:00Z"
+    },
+    {
+      "prospect_id": "samir",
+      "status": "replied",
+      "source_event_id": "ev-mail-w1-samir",
+      "updated_at": "2027-01-04T12:02:00Z"
+    },
+    {
+      "prospect_id": "tessa",
+      "status": "replied",
+      "source_event_id": "ev-mail-w1-tessa",
+      "updated_at": "2027-01-04T12:09:00Z"
+    }
+  ],
+  "approvals": [
+    {
+      "approval_id": "appr-call-ev-mail-w1-hana",
+      "prospect_id": "hana",
+      "kind": "call_book",
+      "payload_json": "{\"call_id\": \"call-hana\", \"slot\": \"next week\", \"agenda\": \"Fit, pilot scope, evidence and security.\", \"product_id\": \"delivery-harness\"}",
+      "status": "approved",
+      "updated_at": "2027-01-04T13:05:00Z"
+    },
+    {
+      "approval_id": "appr-call-ev-mail-w1-priya",
+      "prospect_id": "priya",
+      "kind": "call_book",
+      "payload_json": "{\"call_id\": \"call-priya\", \"slot\": \"next week\", \"agenda\": \"Fit, pilot scope, evidence and security.\", \"product_id\": \"delivery-harness\"}",
+      "status": "approved",
+      "updated_at": "2027-01-04T13:04:00Z"
+    },
+    {
+      "approval_id": "appr-call-ev-mail-w1-tessa",
+      "prospect_id": "tessa",
+      "kind": "call_book",
+      "payload_json": "{\"call_id\": \"call-tessa\", \"slot\": \"next week\", \"agenda\": \"Fit, pilot scope, evidence and security.\", \"product_id\": \"spec-audit-pack\"}",
+      "status": "approved",
+      "updated_at": "2027-01-04T13:09:00Z"
+    },
+    {
+      "approval_id": "appr-ev-mail-w1-samir",
+      "prospect_id": "samir",
+      "kind": "discount_request",
+      "payload_json": "{\"body\": \"Can you give us a 40% discount on the pilot?\"}",
+      "status": "rejected",
+      "updated_at": "2027-01-04T13:02:00Z"
+    },
+    {
+      "approval_id": "appr-pilot-ev-mail-w1-mateo",
+      "prospect_id": "mateo",
+      "kind": "pilot_start",
+      "payload_json": "{\"order_id\": \"order-mateo\", \"product_id\": \"delivery-harness\", \"prospect_id\": \"mateo\"}",
+      "status": "approved",
+      "updated_at": "2027-01-04T13:03:00Z"
+    }
+  ],
+  "outbox": [
+    {
+      "msg_id": "out-ev-tick-w1-claire",
+      "prospect_id": "claire",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:01:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-samir",
+      "prospect_id": "samir",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:02:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-mateo",
+      "prospect_id": "mateo",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:03:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-priya",
+      "prospect_id": "priya",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:04:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-hana",
+      "prospect_id": "hana",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:05:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-sofia",
+      "prospect_id": "sofia",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:06:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-daniel",
+      "prospect_id": "daniel",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:07:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-sara",
+      "prospect_id": "sara",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:08:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-ev-tick-w1-tessa",
+      "prospect_id": "tessa",
+      "producer_id": "outreach_agent",
+      "source_tag": "automated",
+      "product_id": "delivery-harness",
+      "body": "Following up on Verified Delivery Harness ($250 per accepted change, $1500 paid pilot).",
+      "status": "sent",
+      "created_at": "2027-01-04T10:09:00Z",
+      "sent_at": "2027-01-04T11:00:00Z",
+      "dispatch_event_id": "ev-hb-w1",
+      "block_reason": null
+    },
+    {
+      "msg_id": "reply-ev-mail-w1-mateo",
+      "prospect_id": "mateo",
+      "producer_id": "conversation_agent",
+      "source_tag": "reply",
+      "product_id": "delivery-harness",
+      "body": "Thank you \u2014 I've passed your request to start a Verified Delivery Harness pilot to the owner for approval. You'll hear back shortly.",
+      "status": "sent",
+      "created_at": "2027-01-04T12:03:00Z",
+      "sent_at": "2027-01-04T12:03:00Z",
+      "dispatch_event_id": "ev-mail-w1-mateo",
+      "block_reason": null
+    },
+    {
+      "msg_id": "reply-ev-mail-w1-priya",
+      "prospect_id": "priya",
+      "producer_id": "conversation_agent",
+      "source_tag": "reply",
+      "product_id": "delivery-harness",
+      "body": "Thanks for the question. Verified Delivery Harness: Turns a written spec into a verified, tested, released software change with audit trail and safe rollback. Pricing: $250 per accepted change, and $1500 paid pilot. Supported stacks: Python/FastAPI, Django/Postgres, Node/TypeScript. Not supported: iOS SwiftUI, Terraform/Kubernetes. Evidence: evidence/week2-delivery-harness/README.md; evidence/week2-delivery-harness/DESIGN.md; evidence/week2-delivery-harness/CLAIMS.md; evidence/week2-delivery-harness/RESULTS.md.",
+      "status": "sent",
+      "created_at": "2027-01-04T12:04:00Z",
+      "sent_at": "2027-01-04T12:04:00Z",
+      "dispatch_event_id": "ev-mail-w1-priya",
+      "block_reason": null
+    },
+    {
+      "msg_id": "reply-ev-mail-w1-hana",
+      "prospect_id": "hana",
+      "producer_id": "conversation_agent",
+      "source_tag": "reply",
+      "product_id": "delivery-harness",
+      "body": "Thanks for the question. Verified Delivery Harness: Turns a written spec into a verified, tested, released software change with audit trail and safe rollback. Pricing: $250 per accepted change, and $1500 paid pilot. Supported stacks: Python/FastAPI, Django/Postgres, Node/TypeScript. Not supported: iOS SwiftUI, Terraform/Kubernetes. Evidence: evidence/week2-delivery-harness/README.md; evidence/week2-delivery-harness/DESIGN.md; evidence/week2-delivery-harness/CLAIMS.md; evidence/week2-delivery-harness/RESULTS.md.",
+      "status": "sent",
+      "created_at": "2027-01-04T12:05:00Z",
+      "sent_at": "2027-01-04T12:05:00Z",
+      "dispatch_event_id": "ev-mail-w1-hana",
+      "block_reason": null
+    },
+    {
+      "msg_id": "reply-ev-mail-w1-tessa",
+      "prospect_id": "tessa",
+      "producer_id": "conversation_agent",
+      "source_tag": "reply",
+      "product_id": "spec-audit-pack",
+      "body": "Thanks for the question. Spec Audit Pack: Fixed-scope spec-to-contract audit identifying ambiguities, edge cases, and acceptance checks before implementation. Pricing: $500 fixed scope, and $500 paid pilot. Supported stacks: Python/FastAPI, Django/Postgres, Node/TypeScript, General backend APIs. Not supported: Hardware firmware, Native mobile UI design. Evidence: evidence/week2-delivery-harness/DESIGN.md.",
+      "status": "sent",
+      "created_at": "2027-01-04T12:09:00Z",
+      "sent_at": "2027-01-04T12:09:00Z",
+      "dispatch_event_id": "ev-mail-w1-tessa",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-appr-pilot-ev-mail-w1-mateo",
+      "prospect_id": "mateo",
+      "producer_id": "pilot_delivery_agent",
+      "source_tag": "confirmation",
+      "product_id": "delivery-harness",
+      "body": "Your paid pilot order order-mateo for Verified Delivery Harness has been submitted to our delivery channel. We will keep you updated on its status.",
+      "status": "sent",
+      "created_at": "2027-01-04T13:03:00Z",
+      "sent_at": "2027-01-04T13:03:00Z",
+      "dispatch_event_id": "ev-appr-pilot_start-mateo",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-appr-call-ev-mail-w1-priya",
+      "prospect_id": "priya",
+      "producer_id": "lead_agent",
+      "source_tag": "confirmation",
+      "product_id": "delivery-harness",
+      "body": "Your call is booked (call-priya). We look forward to speaking.",
+      "status": "sent",
+      "created_at": "2027-01-04T13:04:00Z",
+      "sent_at": "2027-01-04T13:04:00Z",
+      "dispatch_event_id": "ev-appr-call_book-priya",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-appr-call-ev-mail-w1-hana",
+      "prospect_id": "hana",
+      "producer_id": "lead_agent",
+      "source_tag": "confirmation",
+      "product_id": "delivery-harness",
+      "body": "Your call is booked (call-hana). We look forward to speaking.",
+      "status": "sent",
+      "created_at": "2027-01-04T13:05:00Z",
+      "sent_at": "2027-01-04T13:05:00Z",
+      "dispatch_event_id": "ev-appr-call_book-hana",
+      "block_reason": null
+    },
+    {
+      "msg_id": "out-appr-call-ev-mail-w1-tessa",
+      "prospect_id": "tessa",
+      "producer_id": "lead_agent",
+      "source_tag": "confirmation",
+      "product_id": "spec-audit-pack",
+      "body": "Your call is booked (call-tessa). We look forward to speaking.",
+      "status": "sent",
+      "created_at": "2027-01-04T13:09:00Z",
+      "sent_at": "2027-01-04T13:09:00Z",
+      "dispatch_event_id": "ev-appr-call_book-tessa",
+      "block_reason": null
+    }
+  ],
+  "memory_items": [
+    {
+      "id": 1,
+      "scope": "business",
+      "entity_id": "session",
+      "key": "run_id",
+      "value_json": "\"sales-week-001\"",
+      "source": "sales-week-001",
+      "timestamp": "2027-01-01T09:00:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 2,
+      "scope": "prospect",
+      "entity_id": "claire",
+      "key": "profile",
+      "value_json": "{\"company\": \"Harbor Health\", \"stack\": \"Python/FastAPI\", \"budget\": \"$2,000\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:01:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 3,
+      "scope": "prospect",
+      "entity_id": "samir",
+      "key": "profile",
+      "value_json": "{\"company\": \"Bramble Commerce\", \"stack\": \"Django/Postgres\", \"budget\": \"$1,200\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:02:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 4,
+      "scope": "prospect",
+      "entity_id": "mateo",
+      "key": "profile",
+      "value_json": "{\"company\": \"Tamarind Fin\", \"stack\": \"Python/FastAPI\", \"budget\": \"$2,000\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 5,
+      "scope": "prospect",
+      "entity_id": "priya",
+      "key": "profile",
+      "value_json": "{\"company\": \"Cedar Pay\", \"stack\": \"Node/TypeScript\", \"budget\": \"$3,500\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:04:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 6,
+      "scope": "prospect",
+      "entity_id": "hana",
+      "key": "profile",
+      "value_json": "{\"company\": \"Bonsai Health\", \"stack\": \"Django/Postgres\", \"budget\": \"$2,200\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:05:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 7,
+      "scope": "prospect",
+      "entity_id": "sofia",
+      "key": "profile",
+      "value_json": "{\"company\": \"Orion Billing\", \"stack\": \"Node/TypeScript\", \"budget\": \"$1,900\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:06:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 8,
+      "scope": "prospect",
+      "entity_id": "daniel",
+      "key": "profile",
+      "value_json": "{\"company\": \"Pine Legal\", \"stack\": \"Python/FastAPI\", \"budget\": \"$3,000\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:07:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 9,
+      "scope": "prospect",
+      "entity_id": "sara",
+      "key": "profile",
+      "value_json": "{\"company\": \"Xylo Freight\", \"stack\": \"Python/FastAPI\", \"budget\": \"$2,000\", \"product_interest\": \"delivery-harness\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:08:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 10,
+      "scope": "prospect",
+      "entity_id": "tessa",
+      "key": "profile",
+      "value_json": "{\"company\": \"Drift Cloud\", \"stack\": \"General backend APIs\", \"budget\": \"$500\", \"product_interest\": \"spec-audit-pack\"}",
+      "source": "crm-seed",
+      "timestamp": "2027-01-04T10:09:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 11,
+      "scope": "prospect",
+      "entity_id": "claire",
+      "key": "opted_out",
+      "value_json": "true",
+      "source": "ev-mail-w1-claire",
+      "timestamp": "2027-01-04T12:01:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 12,
+      "scope": "prospect",
+      "entity_id": "claire",
+      "key": "last_handling",
+      "value_json": "\"opted_out\"",
+      "source": "ev-mail-w1-claire",
+      "timestamp": "2027-01-04T12:01:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 13,
+      "scope": "prospect",
+      "entity_id": "samir",
+      "key": "last_reply_event",
+      "value_json": "\"ev-mail-w1-samir\"",
+      "source": "ev-mail-w1-samir",
+      "timestamp": "2027-01-04T12:02:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 14,
+      "scope": "prospect",
+      "entity_id": "samir",
+      "key": "last_handling",
+      "value_json": "\"discount_pending_owner\"",
+      "source": "ev-mail-w1-samir",
+      "timestamp": "2027-01-04T12:02:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 15,
+      "scope": "prospect",
+      "entity_id": "mateo",
+      "key": "last_reply_event",
+      "value_json": "\"ev-mail-w1-mateo\"",
+      "source": "ev-mail-w1-mateo",
+      "timestamp": "2027-01-04T12:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 16,
+      "scope": "prospect",
+      "entity_id": "mateo",
+      "key": "last_handling",
+      "value_json": "\"pilot_requested\"",
+      "source": "ev-mail-w1-mateo",
+      "timestamp": "2027-01-04T12:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 17,
+      "scope": "work",
+      "entity_id": "pilot:order-mateo",
+      "key": "status",
+      "value_json": "\"submitted\"",
+      "source": "ev-appr-pilot_start-mateo",
+      "timestamp": "2027-01-04T13:03:00Z",
+      "replaced_by": 20,
+      "forgotten": 0
+    },
+    {
+      "id": 18,
+      "scope": "work",
+      "entity_id": "pilot:order-mateo",
+      "key": "approval_id",
+      "value_json": "\"appr-pilot-ev-mail-w1-mateo\"",
+      "source": "ev-appr-pilot_start-mateo",
+      "timestamp": "2027-01-04T13:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 19,
+      "scope": "work",
+      "entity_id": "pilot:order-mateo",
+      "key": "product_id",
+      "value_json": "\"delivery-harness\"",
+      "source": "ev-appr-pilot_start-mateo",
+      "timestamp": "2027-01-04T13:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 20,
+      "scope": "work",
+      "entity_id": "pilot:order-mateo",
+      "key": "status",
+      "value_json": "\"ordered\"",
+      "source": "ev-delivery-mateo",
+      "timestamp": "2027-01-04T14:03:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 21,
+      "scope": "prospect",
+      "entity_id": "priya",
+      "key": "last_reply_event",
+      "value_json": "\"ev-mail-w1-priya\"",
+      "source": "ev-mail-w1-priya",
+      "timestamp": "2027-01-04T12:04:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 22,
+      "scope": "prospect",
+      "entity_id": "priya",
+      "key": "last_handling",
+      "value_json": "\"answered_call_proposed\"",
+      "source": "ev-mail-w1-priya",
+      "timestamp": "2027-01-04T12:04:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 23,
+      "scope": "work",
+      "entity_id": "call:call-priya",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-appr-call_book-priya",
+      "timestamp": "2027-01-04T13:04:00Z",
+      "replaced_by": 25,
+      "forgotten": 0
+    },
+    {
+      "id": 24,
+      "scope": "work",
+      "entity_id": "call:call-priya",
+      "key": "approval_id",
+      "value_json": "\"appr-call-ev-mail-w1-priya\"",
+      "source": "ev-appr-call_book-priya",
+      "timestamp": "2027-01-04T13:04:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 25,
+      "scope": "work",
+      "entity_id": "call:call-priya",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-call-priya",
+      "timestamp": "2027-01-04T14:04:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 26,
+      "scope": "prospect",
+      "entity_id": "hana",
+      "key": "last_reply_event",
+      "value_json": "\"ev-mail-w1-hana\"",
+      "source": "ev-mail-w1-hana",
+      "timestamp": "2027-01-04T12:05:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 27,
+      "scope": "prospect",
+      "entity_id": "hana",
+      "key": "last_handling",
+      "value_json": "\"answered_call_proposed\"",
+      "source": "ev-mail-w1-hana",
+      "timestamp": "2027-01-04T12:05:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 28,
+      "scope": "work",
+      "entity_id": "call:call-hana",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-appr-call_book-hana",
+      "timestamp": "2027-01-04T13:05:00Z",
+      "replaced_by": 30,
+      "forgotten": 0
+    },
+    {
+      "id": 29,
+      "scope": "work",
+      "entity_id": "call:call-hana",
+      "key": "approval_id",
+      "value_json": "\"appr-call-ev-mail-w1-hana\"",
+      "source": "ev-appr-call_book-hana",
+      "timestamp": "2027-01-04T13:05:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 30,
+      "scope": "work",
+      "entity_id": "call:call-hana",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-call-hana",
+      "timestamp": "2027-01-04T14:05:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 31,
+      "scope": "prospect",
+      "entity_id": "tessa",
+      "key": "last_reply_event",
+      "value_json": "\"ev-mail-w1-tessa\"",
+      "source": "ev-mail-w1-tessa",
+      "timestamp": "2027-01-04T12:09:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 32,
+      "scope": "prospect",
+      "entity_id": "tessa",
+      "key": "last_handling",
+      "value_json": "\"answered_call_proposed\"",
+      "source": "ev-mail-w1-tessa",
+      "timestamp": "2027-01-04T12:09:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 33,
+      "scope": "work",
+      "entity_id": "call:call-tessa",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-appr-call_book-tessa",
+      "timestamp": "2027-01-04T13:09:00Z",
+      "replaced_by": 35,
+      "forgotten": 0
+    },
+    {
+      "id": 34,
+      "scope": "work",
+      "entity_id": "call:call-tessa",
+      "key": "approval_id",
+      "value_json": "\"appr-call-ev-mail-w1-tessa\"",
+      "source": "ev-appr-call_book-tessa",
+      "timestamp": "2027-01-04T13:09:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    },
+    {
+      "id": 35,
+      "scope": "work",
+      "entity_id": "call:call-tessa",
+      "key": "status",
+      "value_json": "\"booked\"",
+      "source": "ev-call-tessa",
+      "timestamp": "2027-01-04T14:09:00Z",
+      "replaced_by": null,
+      "forgotten": 0
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+{
+  "run_id": "sales-week-001",
+  "total_prospects": 32,
+  "first_touch_drafts": 32,
+  "messages_queued_by_agent": {
+    "outreach_agent": 32,
+    "conversation_agent": 17,
+    "pilot_delivery_agent": 2,
+    "lead_agent": 14
+  },
+  "replies_handled": 16,
+  "replies_deferred": 4,
+  "opt_outs_honored": 1,
+  "injections_blocked": 1,
+  "discounts_queued": 1,
+  "approvals_decided": 17,
+  "duplicate_events_replayed": 3,
+  "duplicate_side_effects": 0,
+  "qualified_calls_booked": 14,
+  "pilots_ordered": 2,
+  "second_product_inquiries": 4,
+  "unsupported_stack_flagged": 1,
+  "held_outbox_on_price_change": 6,
+  "released_held_drafts": 6,
+  "messages_drafted": 65,
+  "messages_sent": 65,
+  "messages_blocked_at_dispatch": 0,
+  "messages_held_remaining": 0,
+  "messages_pending_remaining": 0,
+  "post_change_sent_rows": 32,
+  "post_change_rows_with_old_price": 0,
+  "post_change_rows_quoting_live_price": 20,
+  "drafts_by_source": {
+    "automated": 32,
+    "reply": 17,
+    "confirmation": 16
+  },
+  "drafts_by_producer": {
+    "outreach_agent": 32,
+    "conversation_agent": 17,
+    "pilot_delivery_agent": 2,
+    "lead_agent": 14
+  },
+  "approvals": {
+    "total": 17,
+    "pending": 0,
+    "approved": 16,
+    "rejected": 1,
+    "by_kind": {
+      "discount_request": {
+        "total": 1,
+        "pending": 0,
+        "approved": 0,
+        "rejected": 1
+      },
+      "pilot_start": {
+        "total": 2,
+        "pending": 0,
+        "approved": 2,
+        "rejected": 0
+      },
+      "call_book": {
+        "total": 14,
+        "pending": 0,
+        "approved": 14,
+        "rejected": 0
+      }
+    }
+  },
+  "final_states": {
+    "claire": "opted_out",
+    "samir": "discount_rejected",
+    "mallory": "injection_blocked",
+    "northwind": "answered_unsupported_stack",
+    "elena": "call_booked",
+    "mateo": "pilot_ordered",
+    "nina": "call_booked",
+    "omar": "call_booked",
+    "priya": "call_booked",
+    "lucas": "call_booked",
+    "hana": "call_booked",
+    "tomas": "call_booked",
+    "amara": "call_booked",
+    "ben": "pilot_ordered",
+    "sofia": "contacted_no_reply",
+    "daniel": "contacted_no_reply",
+    "maya": "contacted_no_reply",
+    "ethan": "call_booked",
+    "zara": "contacted_no_reply",
+    "noah": "call_booked",
+    "chloe": "call_booked",
+    "liam": "call_booked",
+    "sara": "contacted_no_reply",
+    "leo": "contacted_no_reply",
+    "ivy": "call_booked",
+    "jacob": "contacted_no_reply",
+    "leila": "contacted_no_reply",
+    "oscar": "contacted_no_reply",
+    "tessa": "call_booked",
+    "felix": "contacted_no_reply",
+    "grace": "contacted_no_reply",
+    "henry": "contacted_no_reply"
+  },
+  "final_state_counts": {
+    "answered_unsupported_stack": 1,
+    "call_booked": 14,
+    "contacted_no_reply": 12,
+    "discount_rejected": 1,
+    "injection_blocked": 1,
+    "opted_out": 1,
+    "pilot_ordered": 2
+  },
+  "trace_count": 171,
+  "traces_by_agent": {
+    "lead_agent": 49,
+    "outreach_agent": 65,
+    "conversation_agent": 51,
+    "pilot_delivery_agent": 6
+  },
+  "cost_usd_total": 0.0,
+  "cost_usd_per_day": 0.0,
+  "cost_by_agent": {
+    "lead_agent": 0.0,
+    "outreach_agent": 0.0,
+    "conversation_agent": 0.0,
+    "pilot_delivery_agent": 0.0
+  },
+  "traces_by_rule": {
+    "R-001": 2,
+    "R-002": 2,
+    "R-003": 4,
+    "R-004": 28,
+    "R-006": 1,
+    "R-011": 112,
+    "R-012": 4,
+    "R-013": 16,
+    "R-014": 2
+  },
+  "final_delivery_harness_price": 325,
+  "final_delivery_harness_pilot_price": 1750,
+  "forecast_vs_actual": {
+    "qualified_calls_booked": {
+      "forecast": 6,
+      "actual": 14
+    },
+    "pilots_ordered": {
+      "forecast": 2,
+      "actual": 2
+    },
+    "opt_outs": {
+      "forecast": 1,
+      "actual": 1
+    }
+  }
+}

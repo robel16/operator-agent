@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "currency": "USD",
+  "products": [
+    {
+      "id": "delivery-harness",
+      "name": "Verified Delivery Harness",
+      "version": "1.0.0",
+      "price_per_change": 250,
+      "pilot_price": 1500,
+      "unit": "per accepted change",
+      "aliases": ["delivery harness", "verified delivery harness", "delivery-harness", "harness"],
+      "summary": "Turns a written spec into a verified, tested, released software change with audit trail and safe rollback.",
+      "supported_stacks": ["Python/FastAPI", "Django/Postgres", "Node/TypeScript"],
+      "unsupported_stacks": ["iOS SwiftUI", "Terraform/Kubernetes"],
+      "evidence_refs": [
+        "evidence/week2-delivery-harness/README.md",
+        "evidence/week2-delivery-harness/DESIGN.md",
+        "evidence/week2-delivery-harness/CLAIMS.md",
+        "evidence/week2-delivery-harness/RESULTS.md"
+      ],
+      "contract": "factory@1.0.0"
+    },
+    {
+      "id": "spec-audit-pack",
+      "name": "Spec Audit Pack",
+      "version": "1.0.0",
+      "price_per_change": 500,
+      "pilot_price": 500,
+      "unit": "fixed scope",
+      "aliases": ["spec audit pack", "spec-audit-pack", "spec audit", "audit pack", "auditing our specs", "audit"],
+      "summary": "Fixed-scope spec-to-contract audit identifying ambiguities, edge cases, and acceptance checks before implementation.",
+      "supported_stacks": ["Python/FastAPI", "Django/Postgres", "Node/TypeScript", "General backend APIs"],
+      "unsupported_stacks": ["Hardware firmware", "Native mobile UI design"],
+      "evidence_refs": [
+        "evidence/week2-delivery-harness/DESIGN.md"
+      ],
+      "contract": null
+    }
+  ]
+}
