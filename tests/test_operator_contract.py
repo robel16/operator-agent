@@ -247,3 +247,44 @@ def test_live_llm_client_is_disabled_for_placeholder_key(monkeypatch) -> None:
 
     monkeypatch.setattr(graph_mod, "OPENAI_API_KEY", "s")
     assert graph_mod.build_llm() is None
+
+
+def test_start_session_accepts_product_id_refs_and_clears_stopped(tmp_path: Path) -> None:
+    """Sim Hours practice sends products as ID strings (e.g. ['product-a']), not dicts."""
+    rt = _make_runtime(tmp_path)
+    _start(rt, "rprev")
+    rt.stop("s-prev", "previous run finished", "2026-12-24T09:30:00Z")
+    assert rt.status()["state"] == "stopped"
+
+    r = rt.start_session(
+        "r-practice",
+        "Practice Market",
+        "Brief",
+        {"text": "g", "measure": "m"},
+        {"mcp_url": "https://w/mcp", "operator_token": "t"},
+        "2026-12-24T10:00:00Z",
+        products=["product-a"],
+    )
+    assert r["accepted"] is True
+    assert rt.status()["state"] == "idle"
+    assert rt.store.read_memory("business", "session").get("requested_products") == ["product-a"]
+    # Normal deliver events are no longer ignored as stopped after the new session.
+    r_tick = rt.deliver("ev-p-tick", "tick", "2026-12-24T10:05:00Z", {"prospect_id": "nina"})
+    assert r_tick["status"] == "handled"
+    assert "nina" in r_tick["summary"]
+
+    # A second run may reuse the same event_id (as Practice Market does) and must not
+    # receive a cached response from the previous session.
+    r2 = rt.start_session(
+        "r-practice-2",
+        "Practice Market",
+        "Brief",
+        {"text": "g", "measure": "m"},
+        {"mcp_url": "https://w/mcp", "operator_token": "t"},
+        "2026-12-24T11:00:00Z",
+        products=["product-a"],
+    )
+    assert r2["accepted"] is True
+    r_tick2 = rt.deliver("ev-p-tick", "tick", "2026-12-24T11:05:00Z", {"prospect_id": "omar"})
+    assert r_tick2["status"] == "handled"
+    assert "omar" in r_tick2["summary"] and r_tick2 != r_tick

@@ -11,7 +11,7 @@ A persistent, registry-driven, multi-agent sales operator that sells the Week 2 
 source .venv/bin/activate
 pip install -r requirements.txt          # only needed on a fresh checkout
 
-pytest -q                                # 16 contract/memory tests
+pytest -q                                # 17 contract/memory tests
 python evals/run_evals.py                # 12 cases, pass^3 -> evals/results.json
 python scripts/run_sales_week.py         # 4-week simulated cycle -> memory/*.json + traces/sales_week.jsonl
 python scripts/generate_reports.py       # regenerates RESULTS.md, CLAIMS.md, FAILURES.md, AUTONOMY.md from generated files
@@ -48,6 +48,12 @@ python app/relay.py           # outbound relay poller (requires SIMHOURS_RELAY_K
 ```
 
 These entrypoints exist and are not exercised by the local sales-week run; see `CLAIMS.md` gap 3.
+
+**Debug incoming Sim Hours payloads:** the relay prints every inbound message payload (`<- tool (message_id=...) payload={...}`) and appends both inbound and outbound records as JSONL to `traces/simhours_inbound.jsonl` (override with `SIMHOURS_INBOUND_LOG=/path/file.jsonl`). That file is gitignored because payloads may contain sandbox tokens. Inspect the latest exchange with:
+
+```bash
+tail -n 2 traces/simhours_inbound.jsonl | python -m json.tool --json-lines
+```
 
 ## Documents & artifacts
 

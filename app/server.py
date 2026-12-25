@@ -66,7 +66,7 @@ class OperatorRuntime:
         world: dict[str, Any],
         virtual_now: str,
         owner_brief_id: str | None = None,
-        products: list[dict[str, Any]] | None = None,
+        products: list[Any] | None = None,
         deadline_at: str | None = None,
     ) -> dict[str, Any]:
         cached = self.store.get_idempotent("start_session", run_id)
@@ -79,23 +79,39 @@ class OperatorRuntime:
             self.store.put_idempotent("start_session", run_id, resp)
             return resp
 
-        if products:
-            self.registries.apply_owner_change({"products": products})
+        requested_products: list[Any] = []
+        if isinstance(products, list) and products:
+            # Sim Hours may pass product ids (strings) rather than full registry records.
+            # Only schema-shaped product dicts replace the local product registry; other
+            # references stay as session metadata so a live session still starts cleanly.
+            product_dicts = [p for p in products if isinstance(p, dict)]
+            requested_products = [p for p in products if not isinstance(p, dict)]
+            if product_dicts:
+                self.registries.apply_owner_change({"products": product_dicts})
 
         self.store.upsert_session(run_id, client_name, brief, goal, world, virtual_now)
+        if requested_products:
+            self.store.write_memory("business", "session", "requested_products", requested_products, run_id, str(virtual_now))
         self.store.write_memory("business", "session", "run_id", run_id, run_id, str(virtual_now))
         self.store.log_trace(run_id, None, "lead_agent", "start_session", "act", "R-012", 0, f"Accepted session for {client_name}.", str(virtual_now))
+        self.coordinator.discover_world_on_start(run_id, str(virtual_now))
         resp = {"accepted": True, "message": f"Session {run_id} accepted for {client_name}."}
         self.store.put_idempotent("start_session", run_id, resp)
         return resp
 
+    def _run_scoped_key(self, key: str) -> str:
+        """Scope replay keys to the active session so new runs may reuse event/stop ids."""
+        sess = self.store.get_active_session()
+        return f"{sess['run_id']}:{key}" if sess else key
+
     def deliver(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        cached = self.store.get_idempotent("deliver", event_id)
+        idem_key = self._run_scoped_key(event_id)
+        cached = self.store.get_idempotent("deliver", idem_key)
         if cached is not None:
             return cached
 
         resp = self.coordinator.handle_event(event_id, kind, str(virtual_now), payload or {})
-        self.store.put_idempotent("deliver", event_id, resp)
+        self.store.put_idempotent("deliver", idem_key, resp)
         return resp
 
     def status(self) -> dict[str, Any]:
@@ -109,11 +125,11 @@ class OperatorRuntime:
         return {
             "state": state,
             "in_flight": [],
-            "memory_version": int(sess["memory_version"]) if sess else 0,
         }
 
     def stop(self, stop_id: str, reason: str, virtual_now: str) -> dict[str, Any]:
-        cached = self.store.get_idempotent("stop", stop_id)
+        idem_key = self._run_scoped_key(stop_id)
+        cached = self.store.get_idempotent("stop", idem_key)
         if cached is not None:
             return cached
 
@@ -123,7 +139,7 @@ class OperatorRuntime:
         self.store.set_stopped(run_id, reason)
         self.store.log_trace(run_id, stop_id, "lead_agent", "stop", "act", "R-007", 0, f"Kill switch engaged: {reason}", str(virtual_now))
         resp = {"stopped": True, "open_actions": open_actions}
-        self.store.put_idempotent("stop", stop_id, resp)
+        self.store.put_idempotent("stop", idem_key, resp)
         return resp
 
 
@@ -146,7 +162,7 @@ def start_session(
     world: dict[str, Any],
     virtual_now: str,
     owner_brief_id: str | None = None,
-    products: list[dict[str, Any]] | None = None,
+    products: list[Any] | None = None,
     deadline_at: str | None = None,
 ) -> dict[str, Any]:
     """Open an operator run (idempotent on run_id)."""

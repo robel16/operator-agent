@@ -39,7 +39,7 @@
 
 ## 4. Verification Commands
 ```bash
-pytest -q                      # 16 passed
+pytest -q                      # 17 passed
 python evals/run_evals.py      # writes evals/results.json
 python scripts/run_sales_week.py  # writes memory/week*.json + traces/sales_week.jsonl
 python scripts/generate_reports.py

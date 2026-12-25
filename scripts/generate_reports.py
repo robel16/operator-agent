@@ -182,7 +182,7 @@ Sample dispatch trace: {tid_send} (`outbox.send`, deterministic `msg_id = out-<e
 ## Verified Claims (Backed by Real Files)
 | Claim | Backing file / evidence |
 | --- | --- |
-| `operator@1.0.0` exposes the 5 contract tools (`describe`, `start_session`, `deliver`, `status`, `stop`) with idempotent responses | [`app/server.py`](app/server.py), [`tests/test_operator_contract.py`](tests/test_operator_contract.py) (16 tests pass) |
+| `operator@1.0.0` exposes the 5 contract tools (`describe`, `start_session`, `deliver`, `status`, `stop`) with idempotent responses | [`app/server.py`](app/server.py), [`tests/test_operator_contract.py`](tests/test_operator_contract.py) (17 tests pass) |
 | Owner, products, rules and agents are schema-validated registry records; adding a product/rule/agent is data, not code | [`registries/schemas/`](registries/schemas), [`registries/products.json`](registries/products.json) (2 products), [`registries/rules.json`](registries/rules.json) (14 rules), [`registries/agents.json`](registries/agents.json) (5 agents), [`app/registries.py`](app/registries.py) |
 | Memory keeps 3 scopes (`prospect`, `work`, `business`) with source, timestamp, `replaced_by`, `forgotten`, and `forget_memory()` support | [`app/store.py`](app/store.py), [`CONTEXT.md`](CONTEXT.md), [`memory/week1.json`](memory/week1.json)–[`memory/week4.json`](memory/week4.json) |
 | Policy tiers are enforced in Python code before side effects (not just prompts) | [`app/policy.py`](app/policy.py), [`registries/rules.json`](registries/rules.json), [`AUTONOMY.md`](AUTONOMY.md), [`tests/test_operator_contract.py`](tests/test_operator_contract.py) |
@@ -254,7 +254,7 @@ The operator handles outreach, replies, opt-outs, discounts, approvals and pilot
 
 ## 4. Verification Commands
 ```bash
-pytest -q                      # 16 passed
+pytest -q                      # 17 passed
 python evals/run_evals.py      # writes evals/results.json
 python scripts/run_sales_week.py  # writes memory/week*.json + traces/sales_week.jsonl
 python scripts/generate_reports.py

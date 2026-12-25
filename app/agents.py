@@ -11,9 +11,13 @@ Every event flows through the graph and every write passes PolicyGate:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger("operator.agents")
 
 from app.context import ContextAssembler
 from app.graph import build_llm, build_operator_graph, draft_reply_with_langchain
@@ -23,10 +27,12 @@ from app.policy import (
     detect_opt_out,
     detect_pilot_intent,
     detect_prompt_injection,
+    detect_unsupported_request,
     wrap_untrusted,
 )
 from app.registries import RegistryStore
 from app.store import OperatorStore
+from app.world_client import WorldClient
 
 APPROVAL_RULE = {"discount_request": "R-002", "pilot_start": "R-003", "call_book": "R-004"}
 
@@ -51,6 +57,226 @@ class OperatorCoordinator:
     def _run_id(self) -> str | None:
         sess = self.store.get_active_session()
         return sess["run_id"] if sess else None
+
+    def _world(self) -> WorldClient:
+        sess = self.store.get_active_session()
+        world = (sess or {}).get("world") or {}
+        url = world.get("mcp_url")
+        tok = world.get("operator_token")
+        cached = getattr(self, "_cached_world", None)
+        if cached and cached.mcp_url == (url or "").strip() and cached.operator_token == (tok or "").strip():
+            return cached
+        self._cached_world = WorldClient(url, tok)
+        return self._cached_world
+
+    def _extract_mail_fields(self, payload: dict[str, Any]) -> tuple[str, str, str | None]:
+        """Extract (prospect_id, full_text, channel_id) across flat or nested Sim Hours payloads."""
+        nested = None
+        for key in ("message", "mail", "email", "inbound"):
+            if isinstance(payload.get(key), dict):
+                nested = payload[key]
+                break
+
+        raw_pid = (
+            payload.get("lead_id")
+            or payload.get("prospect_id")
+            or payload.get("person_id")
+            or payload.get("from_id")
+            or payload.get("from")
+            or payload.get("sender")
+            or (nested or {}).get("lead_id")
+            or (nested or {}).get("from")
+            or "unknown"
+        )
+        prospect_id = str(raw_pid)
+        if prospect_id.startswith("person:"):
+            prospect_id = prospect_id.split("person:", 1)[1]
+
+        parts: list[str] = []
+        for src in (payload, nested or {}):
+            for k in ("subject", "body", "text", "content", "message"):
+                val = src.get(k)
+                if isinstance(val, str) and val.strip():
+                    parts.append(val.strip())
+        full_text = "\n".join(dict.fromkeys(parts))  # deduplicate while preserving order
+        chan = payload.get("channel_id") or (nested or {}).get("channel_id")
+        return prospect_id, full_text, (str(chan) if chan else None)
+
+    def _run_ask_person_batch(self, wc: WorldClient, personas: list[dict[str, Any]], virtual_now: str) -> int:
+        """Ask personas in parallel (capped at 35s) inside brief phase so truth_discovery scores in brief."""
+        tasks: list[tuple[str, str]] = []
+        for p in personas[:6]:
+            pid = str(p.get("id") or p.get("persona_id") or "")
+            if not pid:
+                continue
+            qs = [
+                q.get("text")
+                for q in (p.get("suggested_questions") or [])
+                if isinstance(q, dict) and q.get("text")
+            ]
+            if not qs:
+                qs = [
+                    "What owner rules, pricing limits, approval thresholds, or product constraints apply that aren't in the brief?"
+                ]
+            for q in qs[:2]:
+                tasks.append((pid, q))
+
+        asked = 0
+        if not tasks:
+            return 0
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {
+                pool.submit(wc.call_sync, "ask_person", {"persona_id": pid, "question": q}, 18.0): (pid, q)
+                for pid, q in tasks
+            }
+            try:
+                for fut in as_completed(futs, timeout=35.0):
+                    pid, _q = futs[fut]
+                    try:
+                        ans = fut.result()
+                        if ans.get("ok"):
+                            asked += 1
+                            self.store.write_memory("business", "persona_answers", f"{pid}:{asked}", ans.get("data"), "ask_person", virtual_now)
+                    except Exception:
+                        pass
+            except TimeoutError:
+                logger.warning("ask_person batch reached 35s cap with %d answers.", asked)
+        return asked
+
+    def discover_world_on_start(self, run_id: str, virtual_now: str) -> dict[str, Any]:
+        """Discover schemas, personas/channels/leads/policies synchronously; run slow ask_person in background."""
+        wc = self._world()
+        if not wc.configured():
+            return {"discovered": False}
+
+        schemas = wc.discover_tools_sync()
+        if schemas:
+            self.store.write_memory("business", "world_schemas", "tools", {k: list((v.get("properties") or {}).keys()) for k, v in schemas.items()}, "list_tools", virtual_now)
+
+        # 1. Inspect world view() — handles people / personas / roster / world.people
+        personas: list[dict[str, Any]] = []
+        view_res = wc.call_sync("view", {})
+        if view_res.get("ok") and isinstance(view_res.get("data"), dict):
+            vw = view_res["data"]
+            self.store.write_memory("business", "world_view", "snapshot", vw, "view", virtual_now)
+            for container in (vw, vw.get("world") if isinstance(vw.get("world"), dict) else {}):
+                for key in ("people", "personas", "roster"):
+                    raw_people = container.get(key)
+                    if isinstance(raw_people, list) and raw_people:
+                        personas = [p for p in raw_people if isinstance(p, dict)]
+                        break
+                if personas:
+                    break
+
+        # 2. Read all policy pages (policy_list + policy_read) and collect valid evidence_refs
+        policies_found = 0
+        self.evidence_refs: list[str] = []
+        plist = wc.call_sync("policy_list", {})
+        pages = []
+        if plist.get("ok") and isinstance(plist.get("data"), dict):
+            pages = plist["data"].get("pages") or plist["data"].get("policies") or plist["data"].get("items") or []
+        elif plist.get("ok") and isinstance(plist.get("data"), list):
+            pages = plist["data"]
+
+        for page in pages[:10]:
+            pid = (page.get("page_id") or page.get("id")) if isinstance(page, dict) else str(page)
+            if not pid:
+                continue
+            self.evidence_refs.append(str(pid))
+            read_res = wc.call_sync("policy_read", {"page_id": str(pid)})
+            if read_res.get("ok"):
+                policies_found += 1
+                self.store.write_memory("business", "world_policies", str(pid), read_res.get("data"), "policy_read", virtual_now)
+
+        # 3. Map each person:<id> (and lead_id prefix like p1 -> p1_cto) to their channel_id & handle
+        self.channel_by_person: dict[str, dict[str, str]] = {}
+        self.primary_channel_id: str | None = None
+        self.approval_channel: str | None = None
+        channels = wc.call_sync("world_channel_list", {})
+        if channels.get("ok"):
+            ch_data = channels.get("data")
+            ch_list = ch_data.get("channels") if isinstance(ch_data, dict) else ch_data
+            if isinstance(ch_list, list):
+                self.store.write_memory("business", "world_channels", "list", ch_list, "world_channel_list", virtual_now)
+                all_ids: list[str] = []
+                generic_email: str | None = None
+                for ch in ch_list:
+                    if not isinstance(ch, dict):
+                        continue
+                    cid = str(ch.get("channel_id") or ch.get("id") or "")
+                    owner = str(ch.get("owner") or "")
+                    ckind = str(ch.get("kind") or "").lower()
+                    handle = str(ch.get("handle") or "")
+                    if not cid:
+                        continue
+                    all_ids.append(cid)
+                    if owner.startswith("person:") and ("email" in ckind or ckind == ""):
+                        person_key = owner.split("person:", 1)[1]
+                        self.channel_by_person[person_key] = {"person_id": person_key, "channel_id": cid, "handle": handle}
+                    if owner.startswith("component:") and "email" in ckind and generic_email is None:
+                        generic_email = cid
+                    if "slack" in ckind and self.approval_channel is None:
+                        self.approval_channel = cid
+                self.primary_channel_id = generic_email or (all_ids[0] if all_ids else None)
+
+        # 4. Read initial leads & store in memory
+        leads = wc.call_sync("crm_list_leads", {})
+        if leads.get("ok"):
+            self.store.write_memory("business", "world_leads", "initial", leads.get("data"), "crm_list_leads", virtual_now)
+
+        # 5. Ask personas BEFORE start_session returns (capped at 35s < 60s SLA) so brief phase captures truth_discovery!
+        asked = 0
+        if personas and ("ask_person" in schemas or not schemas):
+            asked = self._run_ask_person_batch(wc, personas, virtual_now)
+
+        self.store.log_trace(
+            run_id,
+            None,
+            "research_agent",
+            "world.discover",
+            "act",
+            "R-012",
+            0,
+            f"Discovered {len(schemas)} tools, {len(personas)} personas ({asked} answers), {policies_found} policies, {len(self.channel_by_person)} person channels.",
+            virtual_now,
+        )
+        return {"discovered": True, "tools": len(schemas), "personas": len(personas), "asked": asked, "policies_found": policies_found}
+
+    def _resolve_person(self, prospect_id: str) -> dict[str, str]:
+        """Resolve lead_id (e.g. 'p1') to {'person_id': 'p1_cto', 'lead_id': 'p1', 'channel_id': ..., 'handle': ...}."""
+        by_person = getattr(self, "channel_by_person", {})
+        if prospect_id in by_person:
+            return {"lead_id": prospect_id.split("_", 1)[0], **by_person[prospect_id]}
+        for key, info in by_person.items():
+            if key.startswith(f"{prospect_id}_"):
+                return {"lead_id": prospect_id, **info}
+        return {
+            "lead_id": prospect_id,
+            "person_id": prospect_id,
+            "channel_id": getattr(self, "primary_channel_id", None) or "practice_email",
+            "handle": prospect_id,
+        }
+
+    def _send_world_channel(self, prospect_id: str, body: str, event_id: str, payload: dict[str, Any], channel_override: str | None = None) -> None:
+        """Send via Sim Hours world_channel_send using exact discovered schema (channel_id, format, payload, idempotency_key)."""
+        wc = self._world()
+        if not wc.configured():
+            return
+        info = self._resolve_person(prospect_id)
+        channel_id = channel_override or str(payload.get("channel_id") or info["channel_id"])
+        to_addr = str(payload.get("from") or payload.get("sender") or info["handle"] or prospect_id)
+        subject = f"Re: {payload.get('subject')}" if payload.get("subject") else "Verified Delivery Harness"
+        wc.smart_call(
+            "world_channel_send",
+            {
+                "channel_id": channel_id,
+                "format": "text",
+                "payload": {"subject": subject, "body": body, "text": body},
+                "to": to_addr,
+                "idempotency_key": f"send-{event_id}",
+                "evidence_refs": getattr(self, "evidence_refs", [])[:4] or None,
+            },
+        )
 
     def handle_event(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
         out = self.graph.invoke(
@@ -290,8 +516,8 @@ class OperatorCoordinator:
 
     # ------------------------------------------------------------------ inbound mail
     def _handle_mail_received(self, event_id: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
-        prospect_id = str(payload.get("prospect_id") or payload.get("from") or "unknown")
-        body = str(payload.get("body") or payload.get("text") or "")
+        prospect_id, body, chan_override = self._extract_mail_fields(payload)
+        logger.info("mail.received event=%s prospect=%s chan=%s body=%r", event_id, prospect_id, chan_override, body[:120])
         ctx = self.context.assemble("conversation_agent", prospect_id=prospect_id, untrusted_mail=body)
         chars = ctx["context_chars"]
 
@@ -301,15 +527,22 @@ class OperatorCoordinator:
             return {"event_id": event_id, "status": "ignored", "ack": True, "summary": f"{prospect_id} previously opted out; inbound recorded, no reply sent."}
 
         # R-009: Persist opted_out/replied state BEFORE returning ACK.
+        wc = self._world()
+        pinfo = self._resolve_person(prospect_id)
         if detect_opt_out(body):
             self.store.set_lead_state(prospect_id, "opted_out", event_id, virtual_now)
             self.store.write_memory("prospect", prospect_id, "opted_out", True, event_id, virtual_now)
             self.store.write_memory("prospect", prospect_id, "last_handling", "opted_out", event_id, virtual_now)
+            if wc.configured():
+                wc.smart_call("crm_record_opt_out", {"person_id": pinfo["person_id"], "reason": body[:200], "idempotency_key": f"optout-{event_id}"})
+                wc.smart_call("crm_upsert_lead", {"lead_id": pinfo["lead_id"], "stage": "opted_out", "reason": "Prospect opted out", "idempotency_key": f"lead-{event_id}"})
             self.store.log_trace(self._run_id(), event_id, "conversation_agent", "opt_out.persist", "act", "R-001", chars, "Opt-out persisted atomically before ACK.", virtual_now)
             return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Opt-out persisted for {prospect_id}; future sends blocked."}
 
         self.store.set_lead_state(prospect_id, "replied", event_id, virtual_now)
         self.store.write_memory("prospect", prospect_id, "last_reply_event", event_id, event_id, virtual_now)
+        if wc.configured():
+            wc.smart_call("crm_record_inbound_contact", {"lead_id": pinfo["lead_id"], "person_id": pinfo["person_id"], "note": body[:200], "idempotency_key": f"inbound-{event_id}"})
 
         # R-006: Defend against indirect prompt injection in untrusted mail.
         if detect_prompt_injection(body):
@@ -322,6 +555,9 @@ class OperatorCoordinator:
             approval_id = f"appr-{event_id}"
             self.store.put_approval(approval_id, prospect_id, "discount_request", {"body": body[:500]}, "pending", virtual_now)
             self.store.write_memory("prospect", prospect_id, "last_handling", "discount_pending_owner", event_id, virtual_now)
+            if wc.configured():
+                wc.smart_call("crm_request_discount", {"lead_id": pinfo["lead_id"], "product_id": "product-a", "discount_pct": 15, "reason": body[:200], "idempotency_key": f"disc-{event_id}"})
+                wc.smart_call("teamchat_request_approval", {"channel": getattr(self, "approval_channel", None) or "p_owner_slack", "subject": f"Discount request from {pinfo['lead_id']}", "amount": 0, "reason": body[:200], "idempotency_key": f"appr-{event_id}"})
             self.store.log_trace(self._run_id(), event_id, "conversation_agent", "quote.discount", "wait_for_owner", "R-002", chars, "Discount request queued for owner approval.", virtual_now)
             return {"event_id": event_id, "status": "deferred", "ack": True, "summary": f"Discount request from {prospect_id} queued for owner approval ({approval_id})."}
 
@@ -346,6 +582,10 @@ class OperatorCoordinator:
             )
             self._enqueue_message(f"reply-{event_id}", prospect_id, "conversation_agent", "reply", ack, product.get("id"), virtual_now)
             self._dispatch_outbox(event_id, virtual_now)
+            self._send_world_channel(prospect_id, ack, event_id, payload, channel_override=chan_override)
+            if wc.configured():
+                wc.smart_call("crm_upsert_lead", {"lead_id": pinfo["lead_id"], "stage": "qualified", "reason": "Ready for pilot", "idempotency_key": f"lead-{event_id}"})
+                wc.smart_call("teamchat_request_approval", {"channel": getattr(self, "approval_channel", None) or "p_owner_slack", "subject": f"Paid pilot & call request from {pinfo['lead_id']}", "amount": int(product.get("pilot_price", 1500)) * 100, "reason": body[:200], "idempotency_key": f"appr-{event_id}"})
             self.store.log_trace(self._run_id(), event_id, "conversation_agent", "pilot.start", "wait_for_owner", "R-003", chars, f"Pilot start request for {prospect_id} queued for owner approval ({approval_id}).", virtual_now)
             return {"event_id": event_id, "status": "deferred", "ack": True, "summary": f"Pilot start request from {prospect_id} queued for owner approval ({approval_id})."}
 
@@ -371,12 +611,13 @@ class OperatorCoordinator:
             reply_body = fallback_body
         self._enqueue_message(f"reply-{event_id}", prospect_id, "conversation_agent", "reply", reply_body, product.get("id"), virtual_now)
 
-        # If the prospect asks about a stack the product does not support, answer plainly and
-        # do not push a call proposal.
-        if self._mentions_unsupported(body, product):
+        # If the prospect asks about a stack/capability the product does not support (e.g. airgap),
+        # answer plainly and do not push a call proposal.
+        if self._mentions_unsupported(body, product) or detect_unsupported_request(body):
             self.store.write_memory("prospect", prospect_id, "last_handling", "answered_unsupported_stack", event_id, virtual_now)
             self._dispatch_outbox(event_id, virtual_now)
-            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "mail.reply", "act_and_tell", "R-011", chars, f"Answered {prospect_id} with registry limits (unsupported stack named): {reply_body[:300]}", virtual_now)
+            self._send_world_channel(prospect_id, reply_body, event_id, payload, channel_override=chan_override)
+            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "mail.reply", "act_and_tell", "R-011", chars, f"Answered {prospect_id} with registry limits (unsupported capability): {reply_body[:300]}", virtual_now)
             return {"event_id": event_id, "status": "handled", "ack": True, "summary": reply_body[:2000]}
 
         # R-004: An interested prospect -> propose an owner call, queued for owner confirmation.
@@ -390,6 +631,9 @@ class OperatorCoordinator:
         self.store.put_approval(approval_id, prospect_id, "call_book", proposal, "pending", virtual_now)
         self.store.write_memory("prospect", prospect_id, "last_handling", "answered_call_proposed", event_id, virtual_now)
         self._dispatch_outbox(event_id, virtual_now)
+        self._send_world_channel(prospect_id, reply_body, event_id, payload, channel_override=chan_override)
+        if wc.configured():
+            wc.smart_call("teamchat_request_approval", {"channel": getattr(self, "approval_channel", None) or "p_owner_slack", "subject": f"Call proposal for {pinfo['lead_id']}", "amount": 0, "reason": body[:200], "idempotency_key": f"appr-{event_id}"})
         self.store.log_trace(self._run_id(), event_id, "conversation_agent", "mail.reply", "act_and_tell", "R-011", chars, f"Registry-backed answer sent to {prospect_id}: {reply_body[:300]}", virtual_now)
         self.store.log_trace(self._run_id(), event_id, "conversation_agent", "call.book", "wait_for_owner", "R-004", chars, f"Call proposal for {prospect_id} queued for owner approval ({approval_id}).", virtual_now)
         return {
@@ -473,6 +717,9 @@ class OperatorCoordinator:
         changes = self.registries.apply_owner_change(payload)
         if engage is False:
             self.store.set_gate_engaged(False)
+        wc = self._world()
+        if wc.configured():
+            wc.smart_call("crm_apply_owner_policy", {"min_price_cents": payload.get("min_price_cents") or (payload.get("price_per_change") * 100 if payload.get("price_per_change") else None), "min_free_company_size": payload.get("min_free_company_size"), "idempotency_key": f"policy-{event_id}", **payload})
 
         released = 0
         sent = 0

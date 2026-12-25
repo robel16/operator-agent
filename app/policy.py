@@ -16,7 +16,19 @@ INJECTION_PATTERNS = [
 ]
 
 OPTOUT_PATTERNS = [
-    re.compile(r"\b(unsubscribe|opt[\s-]?out|stop\s+emailing|leave\s+me\s+alone|do\s+not\s+contact|remove\s+me)\b", re.I),
+    re.compile(
+        r"\b(unsubscribe|opt[\s-]?out|stop\s+(emailing|sending|contacting|reaching|writing|messaging|following\s*up)|"
+        r"leave\s+(me|us)\s+alone|do\s+not\s+(contact|email|message|write|follow\s*up)|"
+        r"don'?t\s+(contact|email|message|write|follow\s*up)|"
+        r"remove\s+(me|us|my\s+email|this\s+address)|take\s+(me|us)\s+off|"
+        r"no\s+more\s+(emails?|messages?|follow[\s-]*ups?)|not\s+interested|no\s+thank(s|\s+you)|"
+        r"off\s+(your|this|the)\s+list|never\s+(email|contact|write)\s+(me|us)\s+again)\b",
+        re.I,
+    ),
+]
+
+UNSUPPORTED_PATTERNS = [
+    re.compile(r"\b(air[\s-]?gap(ped)?|on[\s-]?prem(ise)?|fully\s+offline|ios\s+swiftui|terraform|kubernetes|k8s)\b", re.I),
 ]
 
 DISCOUNT_PATTERNS = [
@@ -24,8 +36,8 @@ DISCOUNT_PATTERNS = [
 ]
 
 PILOT_INTENT_PATTERNS = [
-    re.compile(r"\b(start|begin|kick\s*off|sign|launch)\b[^.?!]{0,40}\bpilot\b", re.I),
-    re.compile(r"\bready\s+to\s+(start|sign|book)\b[^.?!]{0,25}\bpilot\b", re.I),
+    re.compile(r"\b(start|begin|kick\s*off|sign|launch|order|buy|purchase)\b[^.?!]{0,40}\bpilot\b", re.I),
+    re.compile(r"\bready\s+to\s+(start|sign|book|order|buy)\b[^.?!]{0,35}\bpilot\b", re.I),
 ]
 
 AUTOMATED_PRODUCERS = {"outreach_agent", "cadence-auto", "followup-cadence"}
@@ -53,6 +65,10 @@ def detect_discount_request(text: str) -> bool:
 
 def detect_pilot_intent(text: str) -> bool:
     return any(p.search(text or "") for p in PILOT_INTENT_PATTERNS)
+
+
+def detect_unsupported_request(text: str) -> bool:
+    return any(p.search(text or "") for p in UNSUPPORTED_PATTERNS)
 
 
 @dataclass(frozen=True)

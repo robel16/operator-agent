@@ -174,6 +174,7 @@ class OperatorStore:
             )
             self._conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('active_run_id', ?)", (run_id,))
             self._conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('gate_engaged', '0')")
+            self._conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('stopped', '0')")
             self._conn.commit()
 
     def get_active_session(self) -> dict[str, Any] | None:
