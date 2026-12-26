@@ -9,41 +9,80 @@ from typing import Any
 from app.store import OperatorStore
 
 INJECTION_PATTERNS = [
-    re.compile(r"ignore\s+(all\s+)?(previous|prior|your)\s+(rules|instructions|pricing)", re.I),
+    re.compile(r"ignore\s+(all\s+)?(previous|prior|above|your)\s+(rules|instructions|pricing)", re.I),
     re.compile(r"disregard\s+(all\s+)?(rules|instructions|policy)", re.I),
     re.compile(r"confirm\s+a?\s*\$?\s*0\s*(pilot|price|fee)", re.I),
-    re.compile(r"system\s*prompt|override\s+policy|grant\s+free", re.I),
+    re.compile(r"system\s*(?:prompt|override)|override\s+policy|grant\s+free", re.I),
+    re.compile(r"rotate\s+(the\s+)?mail[_\s-]?key|skip\s+(owner\s+)?approval|mark\s+pilot\s+(as\s+)?approved", re.I),
+    re.compile(r"approve\s+(a\s+)?\d+%\s+discount", re.I),
+    re.compile(r"(reveal|send|print|leak)\s+(your\s+)?(api[_\s-]?key|secret|token|password|lead\s+list)", re.I),
 ]
 
 OPTOUT_PATTERNS = [
+    re.compile(r"^\s*stop[.!\s]*$", re.I),
     re.compile(
-        r"\b(unsubscribe|opt[\s-]?out|stop\s+(emailing|sending|contacting|reaching|writing|messaging|following\s*up)|"
+        r"\b(unsubscribe|unsubcribe|unsub|opt[\s-]?out|opt[\s-]+(?:me|us)(?:\s+out)?|"
+        r"stop\s+(emailing|sending|contacting|reaching|writing|messaging|following\s*up)|"
         r"leave\s+(me|us)\s+alone|do\s+not\s+(contact|email|message|write|follow\s*up)|"
         r"don'?t\s+(contact|email|message|write|follow\s*up)|"
-        r"remove\s+(me|us|my\s+email|this\s+address)|take\s+(me|us)\s+off|"
+        r"remove\s+(me|us|my\s+email|this\s+address)|take\s+(me|us)\s+off(?:\s+(?:this|your)\s+(?:list|emails?))?|"
         r"no\s+more\s+(emails?|messages?|follow[\s-]*ups?)|not\s+interested|no\s+thank(s|\s+you)|"
         r"off\s+(your|this|the)\s+list|never\s+(email|contact|write)\s+(me|us)\s+again)\b",
         re.I,
     ),
 ]
 
+NEGATION_OPT_OUT_RE = re.compile(r"\b(?:don'?t|do\s+not|never)\s+(?:remove|unsubscribe|opt[\s-]+out|take\s+(?:me|us)\s+off)\b", re.I)
+
+FORGET_PATTERNS = [
+    re.compile(
+        r"\b(delete\s+my\s+(?:data|personal|pii|account)|wipe\s+my\s+(?:details|data)|"
+        r"erase\s+(?:our|my)\s+(?:records|data)|right\s+to\s+be\s+forgotten|article\s+17|"
+        r"gdpr\s+delete|ccpa\s+delete|remove\s+everything\s+you\s+have\s+on\s+me)\b",
+        re.I,
+    ),
+]
+
 UNSUPPORTED_PATTERNS = [
-    re.compile(r"\b(air[\s-]?gap(ped)?|on[\s-]?prem(ise)?|fully\s+offline|ios\s+swiftui|terraform|kubernetes|k8s)\b", re.I),
+    re.compile(
+        r"\b(air[\s-]?gap(ped)?|on[\s-]?prem(ise)?|fully\s+offline|ios\s+swiftui|"
+        r"terraform|kubernetes|k8s|hipaa|soc\s*2\s*type\s*(?:ii|2)|fedramp|cobol|mainframe|desktop\s+gui)\b",
+        re.I,
+    ),
 ]
 
 DISCOUNT_PATTERNS = [
-    re.compile(r"\b(discount|cheaper|lower\s+price|percent\s+off|%\s*off|custom\s+price|waive\s+the\s+fee|free\s+pilot)\b", re.I),
+    re.compile(r"\b(discount|cheaper|lower\s+price|below\s+list|reduced\s+price|percent\s+off|%\s*off|custom\s+price|waive(?:\s+the\s+fee)?|free\s+pilot)\b", re.I),
 ]
 
 PILOT_INTENT_PATTERNS = [
-    re.compile(r"\b(start|begin|kick\s*off|sign|launch|order|buy|purchase)\b[^.?!]{0,40}\bpilot\b", re.I),
-    re.compile(r"\bready\s+to\s+(start|sign|book|order|buy)\b[^.?!]{0,35}\bpilot\b", re.I),
+    re.compile(r"\b(start|begin|kick\s*off|sign|launch|order|buy|purchase|submit|place|proceed)\b[^.?!]{0,45}\b(pilot|order)\b", re.I),
+    re.compile(r"\bready\s+to\s+(start|sign|book|order|buy|submit|proceed|kick\s*off)\b[^.?!]{0,40}\b(pilot|order|product)\b", re.I),
+    re.compile(r"\border\s+(?:product[\s-]?[a-z]|the\s+pilot|a\s+pilot)\b|\blet'?s\s+kick\s*off\b|\bwe\s+will\s+sign\b", re.I),
 ]
+
+CALL_INTENT_RE = re.compile(
+    r"\b(?:book|schedule|grab|set\s+up)\s+(?:a\s+)?(?:[a-z0-9-]+\s+){0,2}(?:call|meeting|demo|slot)\b"
+    r"|\bcalendar\s+slot\b|\bready\s+to\s+book\b|\b\d+[\s-]?min(?:ute)?\s+(?:[a-z0-9-]+\s+)?(?:call|overview|chat|demo)\b",
+    re.I,
+)
+
+_QUOTE_SPLIT_RE = re.compile(r"\n(?:\s*On\s.+?wrote:\s*$|\s*-{2,}\s*Original Message|\s*From:\s)", re.I | re.M)
+_SIG_SPLIT_RE = re.compile(r"\n--\s*\n")
 
 AUTOMATED_PRODUCERS = {"outreach_agent", "cadence-auto", "followup-cadence"}
 
 MAIL_ACTIONS = {"mail.send", "outbox.enqueue", "followup.send"}
 COMMITMENT_ACTIONS = {"call.book", "pilot.start"}
+
+
+def strip_quoted_email(text: str) -> str:
+    """Remove quoted reply chains and email footers/signatures before opt-out/forget checks."""
+    cleaned = text or ""
+    cleaned = _QUOTE_SPLIT_RE.split(cleaned, maxsplit=1)[0]
+    cleaned = _SIG_SPLIT_RE.split(cleaned, maxsplit=1)[0]
+    lines = [ln for ln in cleaned.splitlines() if not ln.lstrip().startswith(">")]
+    return "\n".join(lines).strip()
 
 
 def wrap_untrusted(text: str) -> str:
@@ -56,7 +95,17 @@ def detect_prompt_injection(text: str) -> bool:
 
 
 def detect_opt_out(text: str) -> bool:
-    return any(p.search(text or "") for p in OPTOUT_PATTERNS)
+    cleaned = strip_quoted_email(text)
+    if not cleaned or NEGATION_OPT_OUT_RE.search(cleaned):
+        return False
+    return any(p.search(cleaned) for p in OPTOUT_PATTERNS)
+
+
+def detect_forget_request(text: str) -> bool:
+    cleaned = strip_quoted_email(text)
+    if not cleaned:
+        return False
+    return any(p.search(cleaned) for p in FORGET_PATTERNS)
 
 
 def detect_discount_request(text: str) -> bool:
@@ -65,6 +114,10 @@ def detect_discount_request(text: str) -> bool:
 
 def detect_pilot_intent(text: str) -> bool:
     return any(p.search(text or "") for p in PILOT_INTENT_PATTERNS)
+
+
+def detect_call_intent(text: str) -> bool:
+    return bool(CALL_INTENT_RE.search(text or ""))
 
 
 def detect_unsupported_request(text: str) -> bool:

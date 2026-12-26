@@ -162,6 +162,13 @@ class OperatorStore:
     ) -> None:
         now = time.time()
         with self._lock:
+            exists = self._conn.execute("SELECT 1 FROM sessions WHERE run_id = ?", (run_id,)).fetchone()
+            if not exists:
+                # Isolate operational state per run_id so prior runs' opt-outs/outbox/approvals never leak.
+                self._conn.execute("DELETE FROM lead_state")
+                self._conn.execute("DELETE FROM outbox")
+                self._conn.execute("DELETE FROM approvals")
+                self._conn.execute("DELETE FROM memory_items WHERE scope IN ('prospect', 'work')")
             self._conn.execute(
                 """
                 INSERT INTO sessions (run_id, client_name, brief, goal_json, world_json, virtual_now, state, stopped, created_at, updated_at)

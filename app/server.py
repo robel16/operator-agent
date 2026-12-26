@@ -90,6 +90,8 @@ class OperatorRuntime:
                 self.registries.apply_owner_change({"products": product_dicts})
 
         self.store.upsert_session(run_id, client_name, brief, goal, world, virtual_now)
+        if owner_brief_id:
+            self.store.write_memory("business", "session", "owner_brief_id", owner_brief_id, run_id, str(virtual_now))
         if requested_products:
             self.store.write_memory("business", "session", "requested_products", requested_products, run_id, str(virtual_now))
         self.store.write_memory("business", "session", "run_id", run_id, run_id, str(virtual_now))
