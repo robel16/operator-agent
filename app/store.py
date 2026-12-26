@@ -169,6 +169,7 @@ class OperatorStore:
                 self._conn.execute("DELETE FROM outbox")
                 self._conn.execute("DELETE FROM approvals")
                 self._conn.execute("DELETE FROM memory_items WHERE scope IN ('prospect', 'work')")
+                self._conn.execute("DELETE FROM memory_items WHERE scope = 'business' AND entity_id = 'registries'")
             self._conn.execute(
                 """
                 INSERT INTO sessions (run_id, client_name, brief, goal_json, world_json, virtual_now, state, stopped, created_at, updated_at)

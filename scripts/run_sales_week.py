@@ -233,6 +233,15 @@ def run_sales_week() -> dict:
         # End-of-week memory snapshot (memory as it stood at the end of each simulated week).
         rt.store.export_memory_snapshot(BASE_DIR / "memory" / f"week{week}.json", f"week{week}")
 
+        # Exercise a real mid-campaign process restart after Week 2 before Week 3 price change & Week 4.
+        if week == 2:
+            rt.store.close()
+            del rt
+            rt = OperatorRuntime(db_path=db_path)
+            assert rt.store.get_active_session()["run_id"] == run_id
+            assert rt.store.get_lead_state("claire") == "opted_out"
+            stats["process_restart_verified"] = True
+
     # Export full JSONL traces.
     trace_count = rt.store.export_traces_jsonl(BASE_DIR / "traces" / "sales_week.jsonl")
     traces = rt.store.list_traces(limit=100000)
@@ -289,22 +298,45 @@ def run_sales_week() -> dict:
     stats["final_states"] = final_states
     stats["final_state_counts"] = dict(sorted(Counter(final_states.values()).items()))
 
-    # Aggregate cost & counts by agent directly from traces.
+    # Aggregate cost & counts by agent and by simulated day directly from traces.
     by_agent: dict[str, int] = {}
     cost_by_agent: dict[str, float] = {}
+    by_day: dict[str, dict[str, Any]] = {}
     actions_by_rule: dict[str, int] = {}
+    split_chars: list[int] = []
     for t in traces:
         a = t["agent_id"]
         by_agent[a] = by_agent.get(a, 0) + 1
         cost_by_agent[a] = round(cost_by_agent.get(a, 0.0) + float(t.get("cost_usd", 0.0)), 6)
+        day_key = str(t.get("created_at") or "")[:10] or "unknown"
+        d_entry = by_day.setdefault(day_key, {"traces": 0, "cost_usd": 0.0})
+        d_entry["traces"] += 1
+        d_entry["cost_usd"] = round(d_entry["cost_usd"] + float(t.get("cost_usd", 0.0)), 6)
+        if int(t.get("context_chars") or 0) > 0:
+            split_chars.append(int(t["context_chars"]))
         if t.get("rule_id"):
             actions_by_rule[t["rule_id"]] = actions_by_rule.get(t["rule_id"], 0) + 1
+
+    monolith_chars = rt.context.measure_monolith_context(
+        prospect_id="nina",
+        untrusted_mail="Sample prospect inquiry about delivery harness capabilities.",
+    )
+    avg_split_chars = round(sum(split_chars) / len(split_chars), 1) if split_chars else 0.0
+    max_split_chars = max(split_chars) if split_chars else 0
+    reduction_pct = round(((monolith_chars - avg_split_chars) / monolith_chars) * 100.0, 1) if monolith_chars else 0.0
 
     stats["trace_count"] = trace_count
     stats["traces_by_agent"] = by_agent
     stats["cost_usd_total"] = round(sum(cost_by_agent.values()), 6)
     stats["cost_usd_per_day"] = round(stats["cost_usd_total"] / 28.0, 6)
     stats["cost_by_agent"] = cost_by_agent
+    stats["cost_by_day"] = dict(sorted(by_day.items()))
+    stats["context_split_metrics"] = {
+        "monolith_chars": monolith_chars,
+        "split_avg_chars": avg_split_chars,
+        "split_max_chars": max_split_chars,
+        "avg_reduction_pct": reduction_pct,
+    }
     stats["traces_by_rule"] = dict(sorted(actions_by_rule.items()))
     stats["final_delivery_harness_price"] = rt.registries.get_product("delivery-harness")["price_per_change"]
     stats["final_delivery_harness_pilot_price"] = rt.registries.get_product("delivery-harness")["pilot_price"]

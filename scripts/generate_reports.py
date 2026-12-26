@@ -135,16 +135,22 @@ Sample dispatch trace: {tid_send} (`outbox.send`, deterministic `msg_id = out-<e
 - On resume (`gate_engaged=false`), the {summary['released_held_drafts']} held drafts were re-rendered from the live registry (**$325 / $1750**) and sent: trace {tid_owner_release}. Across all {summary['post_change_sent_rows']} rows dispatched at/after the change, **{summary['post_change_rows_with_old_price']}** contain `$250`/`$1500`; **{summary['post_change_rows_quoting_live_price']}** quote the live `$325`/`$1750` (the rest are confirmations/acknowledgements that quote no price).
 - Final registry price at end of run: **${summary['final_delivery_harness_price']} / ${summary['final_delivery_harness_pilot_price']}** (`memory/sales_week_summary.json`).
 
-## 6. Cost (deterministic zero-cost policy run)
+## 6. Cost & Context Split Measurements
 - Model recorded in every trace: `deterministic-policy-v1` (no valid LLM key configured; `app/graph.py:build_llm()` returns `None` for placeholder keys, so the system runs its deterministic registry-backed path).
 - **Total recorded LLM cost:** **${summary['cost_usd_total']:.6f}** · **${summary['cost_usd_per_day']:.6f} / simulated day**
-- Traces by agent:
-
-| Agent | Trace steps | Recorded cost (USD) |
-| --- | ---: | ---: |
+- **Mid-campaign process restart verified:** `{summary.get('process_restart_verified', False)}` (closed `OperatorRuntime` after Week 2 and resumed Week 3–4 from persisted SQLite WAL state).
 """
+    csm = summary.get("context_split_metrics") or {}
+    if csm:
+        results_md += f"- **5-specialist context split vs merged monolith:** average `{csm.get('split_avg_chars', 0)}` chars (max `{csm.get('split_max_chars', 0)}`) vs `{csm.get('monolith_chars', 0)}` monolith chars (**{csm.get('avg_reduction_pct', 0)}% reduction** per step).\n"
+
+    results_md += "\n### Traces & Cost by Agent\n\n| Agent | Trace steps | Recorded cost (USD) |\n| --- | ---: | ---: |\n"
     for agent, cnt in sorted(summary["traces_by_agent"].items()):
         results_md += f"| `{agent}` | {cnt} | {summary['cost_by_agent'].get(agent, 0.0):.6f} |\n"
+
+    results_md += "\n### Traces & Cost by Simulated Day\n\n| Simulated day | Trace steps | Recorded cost (USD) |\n| --- | ---: | ---: |\n"
+    for day_k, day_v in sorted((summary.get("cost_by_day") or {}).items()):
+        results_md += f"| `{day_k}` | {day_v.get('traces', 0)} | {day_v.get('cost_usd', 0.0):.6f} |\n"
 
     results_md += f"""
 ## 7. Evals (`pass^{evals['k']}`, k={evals['k']})
@@ -200,18 +206,16 @@ Sample dispatch trace: {tid_send} (`outbox.send`, deterministic `msg_id = out-<e
 | Evidence docs for the Week 2 harness are bundled verbatim for claim traceability | [`evidence/week2-delivery-harness/`](evidence/week2-delivery-harness) (`README.md`, `DESIGN.md`, `CLAIMS.md`, `RESULTS.md`) |
 
 ## Known Gaps (Honest Disclosure)
-1. **Deterministic zero-cost run, not a live LLM run.** The local `.env` `OPENAI_API_KEY` is a placeholder (1 character), so `app/graph.py:build_llm()` returns `None`; every trace records model `deterministic-policy-v1` and cost $0.00. The LangChain/OpenRouter path is wired (registry-only prompt, `<untrusted_input>` fencing) but was **not exercised against a live provider**, so LLM latency, token cost, paraphrase robustness and prompt-quality are unmeasured. `RESULTS.md` cost per day/agent is $0.00 for this reason.
-2. **Before-fix eval baselines are encoded reproductions, not a preserved prior commit.** `before_*` functions in `evals/run_evals.py` deterministically reproduce the legacy defects; the repository has no earlier commit to re-run.
-3. **The graded Sim Hours market week was not executed in this run.** The local 4-week sales week uses our own simulated market (`market/prospects.json`). `app/server.py` exposes the contract and `app/relay.py`/`app/world_client.py` exist, but the unseen market run, relay connection and contract health checks remain to be run during the Friday–Saturday window.
-4. **Outbound delivery is local-only.** `status='sent'` and `outbox.send` traces mean the row was atomically claimed and marked sent in local SQLite; no SMTP server, external mail sandbox, relay, or Sim Hours endpoint was contacted. `sent_at` is the simulated virtual timestamp.
-5. **Pilot hand-off is recorded locally, not a live `factory@1.0.0` call.** On owner-approved pilot start the system writes `work` memory `pilot:<order_id>` status `submitted` and a `pilot.submit_order` trace; the simulated world then reports `delivery.updated` (`ordered`). `app/world_client.py` is not invoked by the local run, so live `submit_order`/`order_status` calls against a reachable delivery service are unverified.
-6. **No multi-touch follow-up cadence for silent prospects.** The sales-week script delivers one first-touch per prospect; {counts.get('contacted_no_reply', 0)} no-reply prospects remain `contacted_no_reply` with no scheduled second/third follow-up tick. `outreach_agent` can draft follow-ups on `tick`, but the scripted run does not schedule them.
-7. **Intent detection is regex-based.** Opt-out, discount, prompt-injection and pilot-intent detectors in `app/policy.py` use deterministic regexes; unseen paraphrases could be missed. Structural gates still prevent unapproved pricing, opt-outs, post-stop writes and gate bypass, but a novel phrasing of "start a pilot" that misses `PILOT_INTENT_PATTERNS` would be answered as a normal question (and still cannot order a pilot without owner approval).
-8. **Owner decisions are scripted, not live human-in-the-loop.** Approvals and mid-week price changes in this run come from `market/owner_script.json` (`call_book`/`pilot_start` approved, `discount_request` rejected, Week 3 price 250→325 / 1500→1750). The approvals queue and `approval.decided` path are real code, but the simulated owner is a fixed script.
-9. **Learned-forecast loop is minimal.** The system records a forecast before the campaign (`memory/forecast.json`) and compares it against actuals in `memory/sales_week_summary.json` (calls 14 vs 6 forecast, pilots 2/2, opt-outs 1/1), but it does not automatically change future plans from that comparison.
-10. **Agent split is design-driven, not empirically benchmarked.** Five agents were chosen for isolation of side effects (opt-out, gating, pilot queue) and clear context recipes; no A/B cost/latency measurement of splitting vs merging was run (deterministic mode also has $0 LLM cost, so token-cost savings are unmeasured).
-11. **Bundled evidence docs have Week-2-internal links.** `evidence/week2-delivery-harness/*.md` are verbatim copies of the Week 2 repository docs for evidence traceability; links inside them resolve in the Week 2 repository, not in this repository. The fact-checkable content (claims, test paths, results) is unchanged. See `evidence/README.md` for provenance.
-12. **Kill switch (R-007) and R-008/R-010-specific paths are verified by tests/evals, not exercised inside the sales-week trace.** The sales-week run never calls `stop()` and never attempts a pilot-queue purge; the contract tests and `evals/results.json` cases `kill_switch_stops_writes`, `gate_bypass_producer_id`, `pilot_purge_blocked` cover them. R-008's hold/release mechanism is exercised in Week 3 ({tid_owner_hold}, {tid_owner_release}), but its "wrong source_tag" bypass is covered by test/eval. Trace IDs listed above come from the sales-week run unless a test is named.
+1. **Deterministic zero-cost run, not a live LLM run.** The local `.env` `OPENAI_API_KEY` is a placeholder (1 character), so `app/graph.py:build_llm()` returns `None`; every trace records model `deterministic-policy-v1` and cost $0.00. The LangChain/OpenRouter path is wired (registry-only prompt, `<untrusted_input>` fencing) but was **not exercised against a live provider**, so LLM latency, token cost, paraphrase robustness and prompt-quality are unmeasured. `RESULTS.md` per-day and per-agent costs are $0.00 for this reason.
+2. **Executable legacy baseline vs earlier commit.** `evals/legacy_baseline.py` preserves an executable pre-fix `LegacyOperatorRuntime` executed by `evals/run_evals.py` against fresh SQLite DBs (`0/12 pass^3` before fix vs `12/12` current `OperatorRuntime`), rather than checking out an older git hash.
+3. **Prior live approval-gate gap fixed.** Earlier versions of the live `mail.received` path in `app/agents.py` called `calendar_book_call` directly on call intent and submitted `crm_submit_delivery_order` without owner approval when local conditions passed; that bypassed `R-003`/`R-004` (`wait_for_owner`). It is now fixed so **both** local and live call/pilot commitments queue owner approval via `PolicyGate` + `approvals` + `teamchat_request_approval` and execute only on `approval.decided = approved` (verified in `tests/test_live_world_flow.py`).
+4. **Local sales-week vs external Sim Hours market.** The 4-week compressed simulation (`scripts/run_sales_week.py`) runs in local SQLite over synthetic prospects (`market/prospects.json`) without external SMTP or live `factory@1.0.0` calls; `app/relay.py` and `app/world_client.py` connect to Sim Hours separately.
+5. **No multi-touch follow-up cadence for silent prospects.** The sales-week script delivers one first-touch per prospect; {counts.get('contacted_no_reply', 0)} no-reply prospects remain `contacted_no_reply` with no scheduled second/third follow-up tick. `outreach_agent` can draft follow-ups on `tick`, but the scripted run does not schedule them.
+6. **Intent detection is regex-based.** Opt-out, discount, prompt-injection and pilot-intent detectors in `app/policy.py` use deterministic regexes; unseen paraphrases could be missed. Structural gates still prevent unapproved pricing, opt-outs, post-stop writes and gate bypass.
+7. **Owner decisions in local sim are scripted.** Approvals and mid-week price changes in the local 4-week run come from `market/owner_script.json`; live runs use `teamchat_request_approval` and `approval.decided`.
+8. **Context-split measurement is char/token-budget based, not live LLM A/B.** `RESULTS.md` measures the context-size reduction of the 5-specialist LangGraph split (`monolith_chars` vs `split_avg_chars`), while live provider latency/cost deltas remain unmeasured under deterministic mode.
+9. **Bundled evidence docs have Week-2-internal links.** `evidence/week2-delivery-harness/*.md` are verbatim copies of the Week 2 repository docs for evidence traceability.
+10. **Kill switch (R-007) and R-008/R-010-specific paths are verified by tests/evals, not triggered inside the sales-week trace.** Contract tests and `evals/results.json` cover them, alongside `tests/test_live_world_flow.py::test_production_restart_resumes_pending_work_and_retains_memory` for production crash/restart recovery.
 {git_gap}
 ## Short Note to the Owner
 The operator handles outreach, replies, opt-outs, discounts, approvals and pilot hand-off inside strict Python-enforced rules: it never contacts someone who opted out, never quotes an unapproved discount, holds stale-price drafts during your price change, and only books calls or starts pilots after you approve. Before you let it act on real customers, review the gaps above — especially wiring a real LLM provider, a live Sim Hours market week, live `factory@1.0.0` order calls, external mail delivery, and a scheduled follow-up cadence for silent prospects.

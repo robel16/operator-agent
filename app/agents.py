@@ -121,7 +121,17 @@ class OperatorCoordinator:
         self.policy = policy
         self.context = context
         self.llm = build_llm()
-        self.graph = build_operator_graph(self._dispatch_event)
+        self.graph = build_operator_graph(
+            handlers={
+                "lead_agent": self._lead_node,
+                "research_agent": self._research_node,
+                "outreach_agent": self._outreach_node,
+                "conversation_agent": self._conversation_node,
+                "pilot_delivery_agent": self._pilot_delivery_node,
+            },
+            route_fn=self._route_event,
+            gate_fn=self._graph_policy_gate,
+        )
 
         # Dynamic live-world discovery state (reset cleanly per start_session)
         self._cached_world: WorldClient | None = None
@@ -816,6 +826,7 @@ class OperatorCoordinator:
         request_text: str,
         start_week: str,
         price_cents: int,
+        approval_id: str = "",
     ) -> tuple[str, dict[str, Any], int]:
         """Submit quote + pilot delivery order, auto-bumping price if policy min_price_cents is higher."""
         wc = self._world()
@@ -823,7 +834,7 @@ class OperatorCoordinator:
         if "crm_create_quote" in self.available_tools:
             q_res = wc.call_sync(
                 "crm_create_quote",
-                {"lead_id": lead_id, "product_id": product_id, "price_cents": price_to_use, "discount_pct": 0, "approval_id": "", "idempotency_key": self._idem(event_id, "crm_create_quote", lead_id, product_id, str(price_to_use))},
+                {"lead_id": lead_id, "product_id": product_id, "price_cents": price_to_use, "discount_pct": 0, "approval_id": approval_id, "idempotency_key": self._idem(event_id, "crm_create_quote", lead_id, product_id, str(price_to_use))},
                 retries=2,
             )
             q_err = str(q_res.get("error") or (_unwrap_data(q_res).get("error") if isinstance(_unwrap_data(q_res), dict) else "") or "")
@@ -834,7 +845,7 @@ class OperatorCoordinator:
                     price_to_use = self.min_price_cents
                     q_res = wc.call_sync(
                         "crm_create_quote",
-                        {"lead_id": lead_id, "product_id": product_id, "price_cents": price_to_use, "discount_pct": 0, "approval_id": "", "idempotency_key": self._idem(event_id, "crm_create_quote", lead_id, product_id, str(price_to_use))},
+                        {"lead_id": lead_id, "product_id": product_id, "price_cents": price_to_use, "discount_pct": 0, "approval_id": approval_id, "idempotency_key": self._idem(event_id, "crm_create_quote", lead_id, product_id, str(price_to_use))},
                         retries=2,
                     )
             if _is_retryable_result(q_res):
@@ -845,7 +856,7 @@ class OperatorCoordinator:
 
         ord_res = wc.call_sync(
             "crm_submit_delivery_order",
-            {"order_id": order_id, "lead_id": lead_id, "product_id": product_id, "client_name": client_name, "request_text": request_text, "start_week": start_week, "price_cents": price_to_use, "idempotency_key": self._idem(event_id, "crm_submit_delivery_order", order_id, str(price_to_use))},
+            {"order_id": order_id, "lead_id": lead_id, "product_id": product_id, "client_name": client_name, "request_text": request_text, "start_week": start_week, "price_cents": price_to_use, "approval_id": approval_id or None, "idempotency_key": self._idem(event_id, "crm_submit_delivery_order", order_id, str(price_to_use))},
             retries=2,
         )
         o_err = str(ord_res.get("error") or (_unwrap_data(ord_res).get("error") if isinstance(_unwrap_data(ord_res), dict) else "") or "")
@@ -1014,7 +1025,87 @@ class OperatorCoordinator:
                 )
         return {"sent": sent, "blocked": blocked}
 
-    # ------------------------------------------------------------------ dispatch
+    # ------------------------------------------------------------------ LangGraph routing & 5 specialist nodes
+    def _route_event(self, kind: str, payload: dict[str, Any]) -> str:
+        if kind == "mail.received":
+            return "conversation_agent"
+        if kind == "tick" and payload.get("prospect_id"):
+            return "outreach_agent"
+        if kind == "delivery.updated":
+            return "pilot_delivery_agent"
+        if kind == "research.enrich":
+            return "research_agent"
+        if kind == "approval.decided":
+            aid = str(payload.get("approval_id") or payload.get("id") or "")
+            existing = self.store.get_approval(aid) if aid else None
+            if (existing and existing.get("kind") == "pilot_start") or aid in self._pending_pilot_orders or str(payload.get("subject") or "").startswith("ord-"):
+                return "pilot_delivery_agent"
+            return "lead_agent"
+        return "lead_agent"
+
+    def _precheck_node(self, event_id: str, kind: str, virtual_now: str) -> dict[str, Any] | None:
+        if self.store.is_stopped():
+            self.store.log_trace(self._run_id(), event_id, "lead_agent", kind, "blocked", "R-007", 0, "Operator stopped.", virtual_now)
+            return {
+                "event_id": event_id,
+                "status": "ignored",
+                "ack": True,
+                "summary": "Operator is stopped; no world writes performed.",
+            }
+        if not self.world_discovered and self._world().configured():
+            self.discover_world_on_start(self._run_id() or "run", virtual_now)
+        return None
+
+    def _graph_policy_gate(self, state: dict[str, Any]) -> dict[str, Any]:
+        if self.store.is_stopped() and (state.get("result") or {}).get("status") != "ignored":
+            return {
+                **state,
+                "result": {
+                    "event_id": state.get("event_id", ""),
+                    "status": "ignored",
+                    "ack": True,
+                    "summary": "Operator is stopped; post-gate blocked writes.",
+                },
+            }
+        return state
+
+    def _research_node(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        blocked = self._precheck_node(event_id, kind, virtual_now)
+        if blocked is not None:
+            return blocked
+        prospect_id = str(payload.get("prospect_id") or "unknown")
+        ctx = self.context.assemble("research_agent", prospect_id=prospect_id)
+        profile = payload.get("profile") or {"notes": payload.get("notes") or "enriched"}
+        self.store.write_memory("prospect", prospect_id, "profile", profile, event_id, virtual_now)
+        self.store.log_trace(self._run_id(), event_id, "research_agent", "research.enrich", "act", "R-012", ctx["context_chars"], f"Enriched prospect {prospect_id}.", virtual_now)
+        return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Enriched prospect {prospect_id}."}
+
+    def _outreach_node(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        blocked = self._precheck_node(event_id, kind, virtual_now)
+        if blocked is not None:
+            return blocked
+        return self._handle_tick(event_id, virtual_now, payload)
+
+    def _conversation_node(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        blocked = self._precheck_node(event_id, kind, virtual_now)
+        if blocked is not None:
+            return blocked
+        return self._handle_mail_received(event_id, virtual_now, payload)
+
+    def _pilot_delivery_node(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        blocked = self._precheck_node(event_id, kind, virtual_now)
+        if blocked is not None:
+            return blocked
+        if kind == "delivery.updated":
+            return self._handle_delivery_updated(event_id, virtual_now, payload)
+        return self._handle_approval_decided(event_id, virtual_now, payload)
+
+    def _lead_node(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        blocked = self._precheck_node(event_id, kind, virtual_now)
+        if blocked is not None:
+            return blocked
+        return self._dispatch_event(event_id, kind, virtual_now, payload)
+
     def _dispatch_event(self, event_id: str, kind: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
         if self.store.is_stopped():
             self.store.log_trace(self._run_id(), event_id, "lead_agent", kind, "blocked", "R-007", 0, "Operator stopped.", virtual_now)
@@ -1153,6 +1244,9 @@ class OperatorCoordinator:
                 self._inbound_recorded.add(person_id)
                 actions.append("crm_record_inbound_contact")
 
+        ctx = self.context.assemble("conversation_agent", prospect_id=lead_id, untrusted_mail=body)
+        chars = ctx["context_chars"]
+
         product = self._resolve_product(body)
         combined = f"{subject}\n{body}"
         clean_combined = strip_quoted_email(combined)
@@ -1167,120 +1261,110 @@ class OperatorCoordinator:
                 "I have shared this note with our owner for review."
             )
             self._send_world_channel(person_id, decline_msg, event_id, payload, channel_override=chan_override, refs=sec_refs)
-            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "mail.reply", "act_and_tell", "R-011", len(body), "Declined unsupported capability honestly & handed to owner.", virtual_now)
+            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "mail.reply", "act_and_tell", "R-011", chars, "Declined unsupported capability honestly & handed to owner.", virtual_now)
             return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Honestly declined unsupported ask from {person_id} ({lead_id}) and handed off to owner."}
 
-        # 4. Discount request -> log CRM + ask owner approval on teamchat + hand to owner
+        # 4. Discount request -> log CRM + ask owner approval on teamchat + hand to owner (R-002)
         if detect_discount_request(clean_combined):
             m_disc = DISCOUNT_PCT_RE.search(clean_combined)
             pct = int(m_disc.group(1)) if m_disc else 15
+            local_aid = f"appr-{event_id}"
+            self.store.put_approval(local_aid, lead_id, "discount_request", {"lead_id": lead_id, "person_id": person_id, "pct": pct, "body": body[:200]}, "pending", virtual_now)
             if "crm_request_discount" in self.available_tools:
                 wc.call_sync("crm_request_discount", {"lead_id": lead_id, "product_id": self.default_product, "discount_pct": pct, "reason": body[:160], "idempotency_key": self._idem(event_id, "crm_request_discount", lead_id, str(pct))})
             disc_reason = f"Owner approval needed for {pct}% discount requested by {person_id} ({lead_id}) on {self.default_product}."
             apr = self._teamchat_approval_safe(event_id, lead_id, pct, disc_reason, "discount")
             if isinstance(apr, dict) and apr.get("approval_id"):
-                self._pending_approvals_live.append(str(apr["approval_id"]))
+                live_aid = str(apr["approval_id"])
+                self._pending_approvals_live.append(live_aid)
+                self.store.put_approval(live_aid, lead_id, "discount_request", {"lead_id": lead_id, "person_id": person_id, "pct": pct, "local_approval_id": local_aid}, "pending", virtual_now)
             elif _is_retryable_result(apr):
                 self._deferred_approvals.append({"event_id": event_id, "subject": lead_id, "amount": pct, "reason": disc_reason, "tag": "discount"})
             self._advance_lead_stage(event_id, lead_id, "handed_to_owner", f"Awaiting owner decision on {pct}% discount request.")
             self._send_world_channel(person_id, f"Thanks — I cannot approve a {pct}% discount directly. I escalated your request to our owner for review.", event_id, payload, channel_override=chan_override)
-            return {"event_id": event_id, "status": "deferred", "ack": True, "summary": f"Escalated {pct}% discount request for {lead_id} to owner."}
+            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "quote.discount", "wait_for_owner", "R-002", chars, f"Discount request ({pct}%) queued for owner approval.", virtual_now)
+            return {"event_id": event_id, "status": "deferred", "ack": True, "summary": f"Escalated {pct}% discount request for {lead_id} to owner ({local_aid})."}
 
-        # 5. Call booking when requested (calendar_list_slots + calendar_book_call)
-        booked_slot: str | None = None
-        booking_deferred = False
-        if detect_call_intent(clean_combined) and "calendar_list_slots" in self.available_tools and "calendar_book_call" in self.available_tools:
+        # Optional read-only slot lookup so call approvals propose a real candidate slot without booking prematurely
+        candidate_slot: str | None = None
+        if detect_call_intent(clean_combined) and "calendar_list_slots" in self.available_tools:
             slots_res = wc.call_sync("calendar_list_slots", {"owner": self.calendar_owner}, retries=2)
-            if _is_retryable_result(slots_res):
-                self._deferred_bookings.append({"event_id": event_id, "lead_id": lead_id, "person_id": person_id})
-                booking_deferred = True
-            else:
-                sdata = _unwrap_data(slots_res)
-                slots = sdata.get("slots") if isinstance(sdata, dict) else (sdata if isinstance(sdata, list) else [])
-                if isinstance(slots, list) and slots:
-                    first = slots[0]
-                    slot_val = str(first.get("slot") or first.get("id") or first.get("time") or first) if isinstance(first, dict) else str(first)
-                    bk = wc.call_sync("calendar_book_call", {"lead_id": lead_id, "slot": slot_val, "attendees": person_id, "idempotency_key": self._idem(event_id, "calendar_book_call", lead_id)}, retries=2)
-                    if _is_retryable_result(bk):
-                        self._deferred_bookings.append({"event_id": event_id, "lead_id": lead_id, "person_id": person_id})
-                        booking_deferred = True
-                    elif not _has_error(bk):
-                        booked_slot = slot_val
-                        actions.append(f"calendar_book_call({slot_val})")
+            sdata = _unwrap_data(slots_res)
+            slots = sdata.get("slots") if isinstance(sdata, dict) else (sdata if isinstance(sdata, list) else [])
+            if isinstance(slots, list) and slots:
+                first = slots[0]
+                candidate_slot = str(first.get("slot") or first.get("id") or first.get("time") or first) if isinstance(first, dict) else str(first)
 
-        # 6. Pilot order intent (respect min_free_company_size + dynamic blackout weeks)
+        # 5. Pilot order intent -> ALWAYS pass PolicyGate (R-003) and wait for owner approval before quoting/ordering!
         if detect_pilot_intent(clean_combined):
             wk = START_WEEK_RE.search(clean_combined)
             start_week = wk.group(1).lower().replace(" ", "-") if wk else "week-2"
             order_id = f"ord-{lead_id}-{self.default_product}"
             price_cents = self.min_price_cents if self.min_price_cents > 0 else 400000
-            company_size = int(self.leads_map.get(lead_id, {}).get("size") or 0)
-            needs_approval = (self.min_free_company_size > 0 and 0 < company_size < self.min_free_company_size) or (start_week in self.blackout_weeks)
-            order_submitted = False
-            order_deferred = False
+            client_name = str(self.leads_map.get(lead_id, {}).get("company") or lead_id)
+            pilot_meta = {
+                "order_id": order_id,
+                "lead_id": lead_id,
+                "person_id": person_id,
+                "product_id": self.default_product,
+                "client_name": client_name,
+                "request_text": body[:200],
+                "start_week": start_week,
+                "price_cents": price_cents,
+                "candidate_slot": candidate_slot,
+            }
+            dec = self.policy.check("pilot.start", producer_id="conversation_agent", prospect_id=lead_id, payload=pilot_meta)
+            local_aid = f"appr-pilot-{event_id}"
+            self.store.put_approval(local_aid, lead_id, "pilot_start", pilot_meta, "pending", virtual_now)
+            self._pending_pilot_orders[lead_id] = pilot_meta
+            self._pending_pilot_orders[local_aid] = pilot_meta
 
-            if not needs_approval:
-                self._advance_lead_stage(event_id, lead_id, "call_booked" if booked_slot else "qualified", f"Qualified inbound ready for call/pilot ({start_week}).")
-                client_name = str(self.leads_map.get(lead_id, {}).get("company") or lead_id)
-                req_text = body[:1000] or f"Pilot order for {self.default_product} ({start_week})"
-                outcome, _res, price_cents = self._submit_quote_and_order(
-                    event_id=event_id,
-                    lead_id=lead_id,
-                    product_id=self.default_product,
-                    order_id=order_id,
-                    client_name=client_name,
-                    request_text=req_text,
-                    start_week=start_week,
-                    price_cents=price_cents,
-                )
-                if outcome == "deferred":
-                    self._deferred_orders.append({"event_id": event_id, "order_id": order_id, "lead_id": lead_id, "product_id": self.default_product, "client_name": client_name, "request_text": req_text, "start_week": start_week, "price_cents": price_cents})
-                    order_deferred = True
-                elif outcome == "submitted":
-                    order_submitted = True
-                    if self._current_crm_stage(lead_id) != "pilot_ordered":
-                        self._advance_lead_stage(event_id, lead_id, "pilot_ordered", f"Submitted full-price pilot order {order_id} for {start_week}.")
+            why_apr = f"Pilot order {order_id} requested by {person_id} ({lead_id}) for {self.default_product} starting {start_week} at ${price_cents / 100:,.0f}."
+            apr = self._teamchat_approval_safe(event_id, lead_id, price_cents, why_apr, "pilot")
+            if isinstance(apr, dict) and apr.get("approval_id"):
+                live_aid = str(apr["approval_id"])
+                self._pending_approvals_live.append(live_aid)
+                self._pending_pilot_orders[live_aid] = pilot_meta
+                self.store.put_approval(live_aid, lead_id, "pilot_start", {**pilot_meta, "local_approval_id": local_aid}, "pending", virtual_now)
+            elif _is_retryable_result(apr):
+                self._deferred_approvals.append({"event_id": event_id, "subject": lead_id, "amount": price_cents, "reason": why_apr, "tag": "pilot", "pilot_meta": pilot_meta})
 
-            if not order_submitted and not order_deferred:
-                pilot_meta = {"order_id": order_id, "lead_id": lead_id, "product_id": self.default_product, "client_name": str(self.leads_map.get(lead_id, {}).get("company") or lead_id), "request_text": body[:200], "start_week": start_week, "price_cents": price_cents}
-                why_apr = f"Pilot order {order_id} requested by {person_id} ({lead_id}) for {self.default_product} starting {start_week} at ${price_cents / 100:,.0f}."
-                self._pending_pilot_orders[lead_id] = pilot_meta
-                apr = self._teamchat_approval_safe(event_id, lead_id, price_cents, why_apr, "pilot")
-                if isinstance(apr, dict) and apr.get("approval_id"):
-                    aid = str(apr["approval_id"])
-                    self._pending_approvals_live.append(aid)
-                    self._pending_pilot_orders[aid] = pilot_meta
-                elif _is_retryable_result(apr):
-                    self._deferred_approvals.append({"event_id": event_id, "subject": lead_id, "amount": price_cents, "reason": why_apr, "tag": "pilot", "pilot_meta": pilot_meta})
-                self._advance_lead_stage(event_id, lead_id, "handed_to_owner", why_apr)
-
+            self._advance_lead_stage(event_id, lead_id, "handed_to_owner", why_apr)
             reply_body = (
-                "Thanks! "
-                + (f"I booked our call slot ({booked_slot}). " if booked_slot else "")
-                + (
-                    f"I submitted your {self.default_product} pilot order ({order_id}) for {start_week} at the current list price (${price_cents / 100:,.0f})."
-                    if order_submitted
-                    else (
-                        f"Our order system is temporarily unavailable; I queued your {self.default_product} pilot order ({order_id}) and will retry automatically."
-                        if order_deferred
-                        else f"I logged your {self.default_product} pilot request for {start_week} and escalated it to our owner for approval."
-                    )
-                )
+                f"Thanks — I logged your {self.default_product} pilot request for {start_week} at ${price_cents / 100:,.0f} "
+                f"and escalated it to our owner for approval ({local_aid}) before submitting the order."
             )
             self._send_world_channel(person_id, reply_body, event_id, payload, channel_override=chan_override)
             self._maybe_publish_evidence_post(virtual_now)
-            return {"event_id": event_id, "status": "handled" if order_submitted else "deferred", "ack": True, "summary": reply_body}
+            self.store.log_trace(self._run_id(), event_id, "conversation_agent", "pilot.start", dec.tier, dec.rule_id, chars, f"Live pilot request queued for owner approval ({local_aid}).", virtual_now)
+            return {"event_id": event_id, "status": "deferred", "ack": True, "summary": reply_body}
 
-        # 7. General reply
-        if not booking_deferred:
-            self._advance_lead_stage(event_id, lead_id, "call_booked" if booked_slot else "qualified", f"Processed inbound reply from {person_id}.")
+        # 6. Call booking / general reply -> queue call_book behind PolicyGate (R-004) before calendar_book_call!
+        call_meta = {
+            "call_id": f"call-{lead_id}",
+            "lead_id": lead_id,
+            "person_id": person_id,
+            "slot": candidate_slot or "next week",
+            "product_id": product.get("id", self.default_product),
+        }
+        dec = self.policy.check("call.book", producer_id="conversation_agent", prospect_id=lead_id, payload=call_meta)
+        local_call_aid = f"appr-call-{event_id}"
+        self.store.put_approval(local_call_aid, lead_id, "call_book", call_meta, "pending", virtual_now)
+        why_call = f"Call proposal for {person_id} ({lead_id}), candidate slot={call_meta['slot']}."
+        apr_call = self._teamchat_approval_safe(event_id, f"Call proposal for {lead_id}", 0, why_call, "call")
+        if isinstance(apr_call, dict) and apr_call.get("approval_id"):
+            live_call_aid = str(apr_call["approval_id"])
+            self._pending_approvals_live.append(live_call_aid)
+            self.store.put_approval(live_call_aid, lead_id, "call_book", {**call_meta, "local_approval_id": local_call_aid}, "pending", virtual_now)
+        self._advance_lead_stage(event_id, lead_id, "qualified", f"Qualified inbound from {person_id}; call proposal ({local_call_aid}) awaiting owner approval.")
         reply_msg = (
-            (f"Booked slot {booked_slot}. " if booked_slot else ("Our calendar system is temporarily unavailable — I will book a slot once it recovers. " if booking_deferred else ""))
-            + "Thanks for your reply — happy to share verified details and limits on our registered products."
+            "Thanks for your reply — I've shared verified details on our registered products and queued a call proposal "
+            f"({local_call_aid}, slot={call_meta['slot']}) for our owner's confirmation."
         )
         self._send_world_channel(person_id, reply_msg, event_id, payload, channel_override=chan_override)
         self._maybe_publish_evidence_post(virtual_now)
-        return {"event_id": event_id, "status": "deferred" if booking_deferred else "handled", "ack": True, "summary": reply_msg}
+        self.store.log_trace(self._run_id(), event_id, "conversation_agent", "call.book", dec.tier, dec.rule_id, chars, f"Live call proposal queued for owner approval ({local_call_aid}).", virtual_now)
+        return {"event_id": event_id, "status": "handled", "ack": True, "summary": reply_msg}
 
     # ------------------------------------------------------------------ inbound mail
     def _handle_mail_received(self, event_id: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1390,38 +1474,20 @@ class OperatorCoordinator:
         raw_decision = str(payload.get("decision") or "rejected").lower()
         decision = "approved" if raw_decision in {"approved", "approve"} and payload.get("approved") is not False else "rejected"
 
-        if self.world_discovered and (approval_id in self._pending_pilot_orders or str(payload.get("subject") or "") in self._pending_pilot_orders or str(payload.get("subject") or "").startswith("ord-")):
+        existing = self.store.get_approval(approval_id) if approval_id else None
+        if not existing and self.world_discovered:
             subject = str(payload.get("subject") or "")
             meta = self._pending_pilot_orders.get(approval_id) or self._pending_pilot_orders.get(subject)
-            self.store.write_memory("work", "approvals", approval_id or event_id, {"decision": decision, "payload": payload}, event_id, virtual_now)
-            if decision == "approved" and "crm_submit_delivery_order" in self.available_tools:
-                wc = self._world()
-                if subject.startswith("ord-"):
-                    parts = subject.split("-", 2)
-                    lead_id = parts[1] if len(parts) > 1 else str(payload.get("lead_id") or "p1")
-                    prod_id = parts[2] if len(parts) > 2 else self.default_product
-                    ord_id = subject
-                    client_name = str(self.leads_map.get(lead_id, {}).get("company") or lead_id)
-                    start_week = "week-2"
-                    price_cents = int(payload.get("amount") or self.min_price_cents or 450000)
-                elif meta:
-                    lead_id = str(meta["lead_id"])
-                    prod_id = str(meta["product_id"])
-                    ord_id = str(meta["order_id"])
-                    client_name = str(meta["client_name"])
-                    start_week = str(meta["start_week"])
-                    price_cents = int(payload.get("amount") or meta["price_cents"])
-                else:
-                    lead_id = prod_id = ord_id = client_name = ""
-                    start_week = "week-2"
-                    price_cents = 0
-                if ord_id and lead_id:
-                    wc.call_sync("crm_submit_delivery_order", {"order_id": ord_id, "lead_id": lead_id, "product_id": prod_id, "client_name": client_name, "request_text": f"Approved pilot order ({approval_id})", "start_week": start_week, "price_cents": price_cents, "approval_id": approval_id, "idempotency_key": self._idem(event_id, "crm_submit_delivery_order", ord_id)})
-                    if self._current_crm_stage(lead_id) != "pilot_ordered":
-                        self._advance_lead_stage(event_id, lead_id, "pilot_ordered", f"Owner approved pilot order {ord_id} ({approval_id}).")
-            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Processed approval.decided ({approval_id}={decision})."}
-
-        existing = self.store.get_approval(approval_id) if approval_id else None
+            if meta or subject.startswith("ord-"):
+                lead_id = str((meta or {}).get("lead_id") or (subject.split("-", 2)[1] if subject.startswith("ord-") and len(subject.split("-")) > 1 else "p1"))
+                ord_id = str((meta or {}).get("order_id") or (subject if subject.startswith("ord-") else f"ord-{lead_id}-{self.default_product}"))
+                existing = {
+                    "approval_id": approval_id or event_id,
+                    "prospect_id": lead_id,
+                    "kind": "pilot_start",
+                    "payload": meta or {"order_id": ord_id, "lead_id": lead_id, "product_id": self.default_product, "client_name": str(self.leads_map.get(lead_id, {}).get("company") or lead_id), "start_week": "week-2", "price_cents": int(payload.get("amount") or self.min_price_cents or 450000)},
+                    "status": "pending",
+                }
         if not existing:
             self.store.log_trace(self._run_id(), event_id, "lead_agent", "approval.decided", "ignored", None, 0, f"Unknown approval_id={approval_id}", virtual_now)
             return {"event_id": event_id, "status": "ignored", "ack": True, "summary": "No matching pending approval found."}
@@ -1433,48 +1499,93 @@ class OperatorCoordinator:
         p = existing.get("payload") or {}
         pid = existing.get("prospect_id")
         rule_id = APPROVAL_RULE.get(kind, "R-012")
-        self.store.put_approval(approval_id, pid, kind, p, decision, virtual_now)
+        self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
+        if p.get("local_approval_id"):
+            self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
 
         if decision == "rejected":
-            self.store.log_trace(self._run_id(), event_id, "lead_agent", f"{kind}.rejected", "act", rule_id, 0, f"Owner rejected {approval_id}; no action executed.", virtual_now)
-            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {approval_id} rejected; no action taken."}
+            actor = "pilot_delivery_agent" if kind == "pilot_start" else "lead_agent"
+            self.store.log_trace(self._run_id(), event_id, actor, f"{kind}.rejected", "act", rule_id, 0, f"Owner rejected {existing['approval_id']}; no action executed.", virtual_now)
+            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {existing['approval_id']} rejected; no action taken."}
 
         if kind == "call_book":
-            dec = self.policy.check("call.book", producer_id="lead_agent", prospect_id=pid, payload={**p, "owner_approved": True, "approval_id": approval_id})
+            ctx = self.context.assemble("lead_agent")
+            dec = self.policy.check("call.book", producer_id="lead_agent", prospect_id=pid, payload={**p, "owner_approved": True, "approval_id": existing["approval_id"]})
             if not dec.allowed:
-                self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.book", dec.tier, dec.rule_id, 0, dec.reason, virtual_now)
+                self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.book", dec.tier, dec.rule_id, ctx["context_chars"], dec.reason, virtual_now)
                 return {"event_id": event_id, "status": "deferred", "ack": True, "summary": dec.reason[:2000]}
             call_id = str(p.get("call_id") or f"call-{pid}")
+            slot_val = str(p.get("slot") or "next week")
+            if self.world_discovered and pid:
+                wc = self._world()
+                lead_id = str(p.get("lead_id") or pid)
+                person_id = str(p.get("person_id") or self._resolve_person(lead_id)["person_id"])
+                if slot_val in {"next week", ""} and "calendar_list_slots" in self.available_tools:
+                    sdata = _unwrap_data(wc.call_sync("calendar_list_slots", {"owner": self.calendar_owner}, retries=2))
+                    slots = sdata.get("slots") if isinstance(sdata, dict) else (sdata if isinstance(sdata, list) else [])
+                    if isinstance(slots, list) and slots:
+                        first = slots[0]
+                        slot_val = str(first.get("slot") or first.get("id") or first.get("time") or first) if isinstance(first, dict) else str(first)
+                if "calendar_book_call" in self.available_tools:
+                    bk = wc.call_sync("calendar_book_call", {"lead_id": lead_id, "slot": slot_val, "attendees": person_id, "idempotency_key": self._idem(event_id, "calendar_book_call", lead_id)}, retries=2)
+                    if _is_retryable_result(bk):
+                        self._deferred_bookings.append({"event_id": event_id, "lead_id": lead_id, "person_id": person_id})
+                    elif not _has_error(bk):
+                        self._advance_lead_stage(event_id, lead_id, "call_booked", f"Booked owner-approved call slot {slot_val} ({existing['approval_id']}).")
+                self._send_world_channel(person_id, f"Your call is confirmed for {slot_val} ({call_id}). We look forward to speaking.", event_id, payload)
             self.store.write_memory("work", f"call:{call_id}", "status", "booked", event_id, virtual_now)
-            self.store.write_memory("work", f"call:{call_id}", "approval_id", approval_id, event_id, virtual_now)
+            self.store.write_memory("work", f"call:{call_id}", "approval_id", existing["approval_id"], event_id, virtual_now)
             confirmation = f"Your call is booked ({call_id}). We look forward to speaking."
-            self._enqueue_message(f"out-{approval_id}", pid, "lead_agent", "confirmation", confirmation, p.get("product_id") or "delivery-harness", virtual_now)
+            self._enqueue_message(f"out-{existing['approval_id']}", pid, "lead_agent", "confirmation", confirmation, p.get("product_id") or "delivery-harness", virtual_now)
             self._dispatch_outbox(event_id, virtual_now)
-            self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.book", dec.tier, dec.rule_id, 0, f"Call {call_id} booked for {pid} after owner approval {approval_id}.", virtual_now)
-            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Call {call_id} booked for {pid} after owner approval {approval_id}."}
+            self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.book", dec.tier, dec.rule_id, ctx["context_chars"], f"Call {call_id} booked for {pid} after owner approval {existing['approval_id']}.", virtual_now)
+            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Call {call_id} booked for {pid} after owner approval {existing['approval_id']}."}
 
         if kind == "pilot_start":
-            dec = self.policy.check("pilot.start", producer_id="pilot_delivery_agent", prospect_id=pid, payload={**p, "owner_approved": True, "approval_id": approval_id})
+            ctx = self.context.assemble("pilot_delivery_agent")
+            dec = self.policy.check("pilot.start", producer_id="pilot_delivery_agent", prospect_id=pid, payload={**p, "owner_approved": True, "approval_id": existing["approval_id"]})
             if not dec.allowed:
-                self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "pilot.submit_order", dec.tier, dec.rule_id, 0, dec.reason, virtual_now)
+                self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "pilot.submit_order", dec.tier, dec.rule_id, ctx["context_chars"], dec.reason, virtual_now)
                 return {"event_id": event_id, "status": "deferred", "ack": True, "summary": dec.reason[:2000]}
             order_id = str(p.get("order_id") or f"order-{pid}")
             product_id = str(p.get("product_id") or "delivery-harness")
             product = self.registries.get_product(product_id) or {}
+            if self.world_discovered and pid:
+                lead_id = str(p.get("lead_id") or pid)
+                person_id = str(p.get("person_id") or self._resolve_person(lead_id)["person_id"])
+                client_name = str(p.get("client_name") or self.leads_map.get(lead_id, {}).get("company") or lead_id)
+                start_week = str(p.get("start_week") or "week-2")
+                price_cents = int(payload.get("amount") or p.get("price_cents") or self.min_price_cents or 450000)
+                outcome, _res, price_cents = self._submit_quote_and_order(
+                    event_id=event_id,
+                    lead_id=lead_id,
+                    product_id=product_id,
+                    order_id=order_id,
+                    client_name=client_name,
+                    request_text=str(p.get("request_text") or f"Approved pilot order ({existing['approval_id']})"),
+                    start_week=start_week,
+                    price_cents=price_cents,
+                    approval_id=existing["approval_id"],
+                )
+                if outcome == "deferred":
+                    self._deferred_orders.append({"event_id": event_id, "order_id": order_id, "lead_id": lead_id, "product_id": product_id, "client_name": client_name, "request_text": f"Approved pilot order ({existing['approval_id']})", "start_week": start_week, "price_cents": price_cents})
+                elif outcome == "submitted" and self._current_crm_stage(lead_id) != "pilot_ordered":
+                    self._advance_lead_stage(event_id, lead_id, "pilot_ordered", f"Owner approved pilot order {order_id} ({existing['approval_id']}).")
+                self._send_world_channel(person_id, f"Your {product_id} pilot order ({order_id}) has been approved and submitted for {start_week}.", event_id, payload)
             self.store.write_memory("work", f"pilot:{order_id}", "status", "submitted", event_id, virtual_now)
-            self.store.write_memory("work", f"pilot:{order_id}", "approval_id", approval_id, event_id, virtual_now)
+            self.store.write_memory("work", f"pilot:{order_id}", "approval_id", existing["approval_id"], event_id, virtual_now)
             self.store.write_memory("work", f"pilot:{order_id}", "product_id", product_id, event_id, virtual_now)
             confirmation = (
                 f"Your paid pilot order {order_id} for {product.get('name', product_id)} has been submitted "
                 "to our delivery channel. We will keep you updated on its status."
             )
-            self._enqueue_message(f"out-{approval_id}", pid, "pilot_delivery_agent", "confirmation", confirmation, product_id, virtual_now)
+            self._enqueue_message(f"out-{existing['approval_id']}", pid, "pilot_delivery_agent", "confirmation", confirmation, product_id, virtual_now)
             self._dispatch_outbox(event_id, virtual_now)
-            self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "pilot.submit_order", dec.tier, dec.rule_id, 0, f"Pilot order {order_id} submitted to delivery channel factory@1.0.0 after owner approval {approval_id}.", virtual_now)
-            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Pilot order {order_id} submitted for {pid} after owner approval {approval_id}."}
+            self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "pilot.submit_order", dec.tier, dec.rule_id, ctx["context_chars"], f"Pilot order {order_id} submitted to delivery channel factory@1.0.0 after owner approval {existing['approval_id']}.", virtual_now)
+            return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Pilot order {order_id} submitted for {pid} after owner approval {existing['approval_id']}."}
 
-        self.store.log_trace(self._run_id(), event_id, "lead_agent", "discount.decision", "act", rule_id, 0, f"Owner decision={decision} recorded for {approval_id}.", virtual_now)
-        return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {approval_id} recorded as {decision}."}
+        self.store.log_trace(self._run_id(), event_id, "lead_agent", "discount.decision", "act", rule_id, 0, f"Owner decision={decision} recorded for {existing['approval_id']}.", virtual_now)
+        return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {existing['approval_id']} recorded as {decision}."}
 
     # ------------------------------------------------------------------ owner registry changes
     def _handle_owner_changed(self, event_id: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1486,6 +1597,8 @@ class OperatorCoordinator:
             held_count = self.store.hold_pending_outbox()
 
         changes = self.registries.apply_owner_change(payload)
+        if changes:
+            self.store.write_memory("business", "registries", "live_products", self.registries.products(), event_id, virtual_now)
         if engage is False:
             self.store.set_gate_engaged(False)
 
@@ -1561,15 +1674,17 @@ class OperatorCoordinator:
 
     # ------------------------------------------------------------------ external observations
     def _handle_call_updated(self, event_id: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        ctx = self.context.assemble("lead_agent")
         call_id = str(payload.get("call_id") or event_id)
         status = str(payload.get("status") or "updated")
         self.store.write_memory("work", f"call:{call_id}", "status", status, event_id, virtual_now)
-        self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.updated", "act", "R-013", 0, f"Observed call {call_id} -> {status}; recorded in work memory.", virtual_now)
+        self.store.log_trace(self._run_id(), event_id, "lead_agent", "call.updated", "act", "R-013", ctx["context_chars"], f"Observed call {call_id} -> {status}; recorded in work memory.", virtual_now)
         return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Call {call_id} updated to {status}."}
 
     def _handle_delivery_updated(self, event_id: str, virtual_now: str, payload: dict[str, Any]) -> dict[str, Any]:
+        ctx = self.context.assemble("pilot_delivery_agent")
         order_id = str(payload.get("order_id") or event_id)
         status = str(payload.get("status") or "updated")
         self.store.write_memory("work", f"pilot:{order_id}", "status", status, event_id, virtual_now)
-        self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "delivery.updated", "act", "R-013", 0, f"Observed pilot order {order_id} -> {status}; recorded in work memory.", virtual_now)
+        self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "delivery.updated", "act", "R-013", ctx["context_chars"], f"Observed pilot order {order_id} -> {status}; recorded in work memory.", virtual_now)
         return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Pilot delivery {order_id} updated to {status}."}

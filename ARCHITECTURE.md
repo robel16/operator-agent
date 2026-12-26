@@ -1,22 +1,25 @@
 # Architecture — The Operator Agent (`operator@1.0.0`)
 
 ## 1. Overview
-The Operator Agent is a persistent, registry-driven, multi-agent sales system built with **Python 3.12**, **FastMCP (Streamable HTTP + Relay)**, **LangChain + LangGraph**, and **SQLite (WAL mode)**. `app/server.py` exposes the 5 required `operator@1.0.0` tools (`describe`, `start_session`, `deliver`, `status`, `stop`); accepted events are routed synchronously through a LangGraph `StateGraph` (`lead_router → specialist`) to `OperatorCoordinator` (`app/agents.py`). Every side effect is preceded by `PolicyGate` (`app/policy.py`).
+The Operator Agent is a persistent, registry-driven, multi-agent sales system built with **Python 3.12**, **FastMCP (Streamable HTTP + Relay)**, **LangChain + LangGraph**, and **SQLite (WAL mode)**. `app/server.py` exposes the 5 required `operator@1.0.0` tools (`describe`, `start_session`, `deliver`, `status`, `stop`); accepted events enter a 5-specialist LangGraph `StateGraph` (`lead_router → {lead_agent, research_agent, outreach_agent, conversation_agent, pilot_delivery_agent} → policy_gate → END`) in `app/graph.py` backed by `OperatorCoordinator` (`app/agents.py`). Every side effect is preceded by `PolicyGate` (`app/policy.py`), and every call booking or paid pilot commitment—in both local and live world paths—must obtain owner approval before execution.
 
 ```mermaid
 flowchart LR
     SH["Sim Hours / Relay"] --> MCP["app/server.py<br/>(operator@1.0.0)"]
-    MCP --> LG["app/graph.py<br/>(LangGraph StateGraph)"]
-    LG --> CO["app/agents.py<br/>(lead_agent + 4 specialists)"]
-    REG["registries/*.json (validated)"] --> CTX["app/context.py"]
+    MCP --> LR["app/graph.py: lead_router"]
+    LR --> LA["lead_agent"]
+    LR --> RA["research_agent"]
+    LR --> OA["outreach_agent"]
+    LR --> CA["conversation_agent"]
+    LR --> PA["pilot_delivery_agent"]
+    LA & RA & OA & CA & PA --> PG["policy_gate (app/policy.py)"]
+    REG["registries/*.json (validated)"] --> CTX["app/context.py<br/>(budget-enforced recipes)"]
     STR["app/store.py<br/>(SQLite WAL: memory, outbox, approvals, traces)"] --> CTX
-    CTX --> CO
-    CO --> PG["app/policy.py<br/>(4-tier PolicyGate)"]
+    CTX --> LA & RA & OA & CA & PA
     PG -->|"act / act_and_tell"| OUT["outbox / work memory<br/>(atomic exactly-once send)"]
-    PG -->|"wait_for_owner"| AQ["approvals queue<br/>(pending → owner decision)"]
-    AQ -->|"approval.decided = approved"| CO
+    PG -->|"wait_for_owner"| AQ["approvals queue + teamchat<br/>(pending → owner decision)"]
+    AQ -->|"approval.decided = approved"| LA & PA
     PG -->|"never"| BLK["Block + trace"]
-    CO -. "owner.changed price update" .-> HOLD["hold pending drafts<br/>→ release + re-render at live price"]
 ```
 
 ## 2. Agents & Deliberate Splits
@@ -28,7 +31,7 @@ flowchart LR
 | `conversation_agent` | Inbound handler | Handles replies atomically: opt-out, injection detection, discount request, pilot intent, or registry-backed answer + call approval proposal. |
 | `pilot_delivery_agent` | Pilot hand-off | After owner-approved `pilot_start`, records pilot order submission and confirmation; tracks `delivery.updated` observations. |
 
-**Why single agents in key places (design rationale, not an empirical benchmark — see `CLAIMS.md` gap 10):**
+**Why 5 specialist nodes behind one coordinator boundary (context-split savings measured in `RESULTS.md` — see `CLAIMS.md` gap 8):**
 - **One `conversation_agent`:** a single email can contain both a question and an opt-out; one handler guarantees `opted_out` is persisted before ACK (no race between separate FAQ/opt-out agents).
 - **One `outreach_agent`:** every outbound draft takes the same `outbox → PolicyGate → dispatch` path, which is what makes price holds and pre-send opt-out checks reliable.
 - **One `lead_agent` coordinator:** one SQLite transaction boundary and one place to enforce the kill switch and approval state.

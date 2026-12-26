@@ -29,6 +29,9 @@ class OperatorRuntime:
     def __init__(self, db_path=None, registries_dir=None) -> None:
         self.registries = RegistryStore(registries_dir=registries_dir)
         self.store = OperatorStore(db_path or DB_PATH)
+        live_products = self.store.read_memory("business", "registries").get("live_products")
+        if isinstance(live_products, list) and live_products:
+            self.registries.apply_owner_change({"products": live_products})
         self.policy = PolicyGate(self.store)
         self.context = ContextAssembler(self.registries, self.store)
         self.coordinator = OperatorCoordinator(self.registries, self.store, self.policy, self.context)

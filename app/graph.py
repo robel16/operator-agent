@@ -1,7 +1,8 @@
 """LangChain + LangGraph orchestration graph for the Operator Agent.
 
-Every event flows through a typed LangGraph StateGraph:
-    lead_router -> specialist -> policy_gate -> finalize
+Every event flows through a typed LangGraph StateGraph with 5 distinct specialist nodes
+matching registries/agents.json:
+    lead_router -> {lead_agent, research_agent, outreach_agent, conversation_agent, pilot_delivery_agent} -> policy_gate -> END
 """
 
 from __future__ import annotations
@@ -16,12 +17,21 @@ from app.config import MODEL_NAME, OPENAI_API_KEY, OPENAI_BASE_URL
 
 logger = logging.getLogger("operator.graph")
 
+SPECIALIST_NODES = (
+    "lead_agent",
+    "research_agent",
+    "outreach_agent",
+    "conversation_agent",
+    "pilot_delivery_agent",
+)
+
 
 class OperatorState(TypedDict, total=False):
     event_id: str
     kind: str
     virtual_now: str
     payload: dict[str, Any]
+    active_agent: str
     result: dict[str, Any]
 
 
@@ -40,7 +50,7 @@ def build_llm():
 
         return ChatOpenAI(
             model=MODEL_NAME,
-            api_key=OPENAI_API_KEY, # type: ignore
+            api_key=OPENAI_API_KEY,  # type: ignore
             base_url=OPENAI_BASE_URL,
             temperature=0,
             timeout=20,
@@ -71,26 +81,51 @@ def draft_reply_with_langchain(
 
 
 def build_operator_graph(
-    dispatch_fn: Callable[[str, str, str, dict[str, Any]], dict[str, Any]],
+    handlers: dict[str, Callable[[str, str, str, dict[str, Any]], dict[str, Any]]],
+    route_fn: Callable[[str, dict[str, Any]], str],
+    gate_fn: Callable[[OperatorState], OperatorState] | None = None,
 ):
-    """Compile the LangGraph StateGraph used by OperatorCoordinator."""
+    """Compile the 5-specialist LangGraph StateGraph used by OperatorCoordinator."""
 
     def lead_router(state: OperatorState) -> OperatorState:
-        return state
+        target = route_fn(state["kind"], state.get("payload") or {})  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        if target not in handlers:
+            target = "lead_agent"
+        return {**state, "active_agent": target}
 
-    def specialist_node(state: OperatorState) -> OperatorState:
-        result = dispatch_fn(
-            state["event_id"], # pyright: ignore[reportTypedDictNotRequiredAccess]
-            state["kind"],
-            state["virtual_now"],
-            state.get("payload") or {},
-        )
-        return {**state, "result": result}
+    def _select_specialist(state: OperatorState) -> str:
+        return str(state.get("active_agent") or "lead_agent")
+
+    def _make_specialist_node(agent_id: str) -> Callable[[OperatorState], OperatorState]:
+        fn = handlers[agent_id]
+
+        def _node(state: OperatorState) -> OperatorState:
+            res = fn(
+                state["event_id"],  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                state["kind"],
+                state["virtual_now"],
+                state.get("payload") or {},
+            )
+            return {**state, "active_agent": agent_id, "result": res}
+
+        return _node
+
+    def policy_gate_node(state: OperatorState) -> OperatorState:
+        if gate_fn is not None:
+            return gate_fn(state)
+        return state
 
     graph = StateGraph(OperatorState)
     graph.add_node("lead_router", lead_router)
-    graph.add_node("specialist", specialist_node)
+    for agent_id in SPECIALIST_NODES:
+        graph.add_node(agent_id, _make_specialist_node(agent_id))
+        graph.add_edge(agent_id, "policy_gate")
+    graph.add_node("policy_gate", policy_gate_node)
+    graph.add_conditional_edges(
+        "lead_router",
+        _select_specialist,
+        {agent_id: agent_id for agent_id in SPECIALIST_NODES},
+    )
     graph.add_edge(START, "lead_router")
-    graph.add_edge("lead_router", "specialist")
-    graph.add_edge("specialist", END)
+    graph.add_edge("policy_gate", END)
     return graph.compile()

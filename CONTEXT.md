@@ -2,8 +2,8 @@
 
 > **Source of truth:** [`registries/agents.json`](registries/agents.json), implemented in [`app/context.py`](app/context.py), [`app/agents.py`](app/agents.py), and [`app/store.py`](app/store.py).
 
-## 1. Per-Agent Context Recipes
-Each step receives only what its recipe allows, preventing cross-prospect leakage, stale prices, and prompt bloat. Recipes are data in `agents.json`; `ContextAssembler.assemble(agent_id, ...)` reads only the listed scopes and bounds each bundle by `max_context_chars`.
+## 1. Per-Agent Context Recipes & Budget Enforcement
+Each step receives only what its recipe allows, preventing cross-prospect leakage, stale prices, and prompt bloat. Recipes are data in `agents.json`; `ContextAssembler.assemble(agent_id, ...)` builds every documented slice (`owner`, `products`, `rules`, `one_prospect_memory`, `prospect_memory`, `work_memory`, `business_memory`, `pilot_orders`, and `<untrusted_input>`-fenced `untrusted_mail`) and `_enforce_budget()` actively truncates oversized inputs (`untrusted_mail` first, then variable memory/list slices) so `context_chars <= max_context_chars` always holds.
 
 | Agent | Max Chars | Reads | Writes | Explicitly Excluded |
 | --- | ---: | --- | --- | --- |
