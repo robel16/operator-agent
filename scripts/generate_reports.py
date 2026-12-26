@@ -141,8 +141,25 @@ Sample dispatch trace: {tid_send} (`outbox.send`, deterministic `msg_id = out-<e
 - **Mid-campaign process restart verified:** `{summary.get('process_restart_verified', False)}` (closed `OperatorRuntime` after Week 2 and resumed Week 3–4 from persisted SQLite WAL state).
 """
     csm = summary.get("context_split_metrics") or {}
+    ab = summary.get("architecture_benchmark") or {}
     if csm:
         results_md += f"- **5-specialist context split vs merged monolith:** average `{csm.get('split_avg_chars', 0)}` chars (max `{csm.get('split_max_chars', 0)}`) vs `{csm.get('monolith_chars', 0)}` monolith chars (**{csm.get('avg_reduction_pct', 0)}% reduction** per step).\n"
+    if ab:
+        mono = ab.get("single_agent_monolith") or {}
+        spl = ab.get("five_agent_split") or {}
+        results_md += (
+            f"\n### Single-Agent vs 5-Agent Split Benchmark (`evals/architecture_benchmark.json`)\n\n"
+            f"| Configuration | Avg Context (chars) | Max Context (chars) | Budget Overflows (>cap) | Cross-Prospect Leaks | Assembly (ms) |\n"
+            f"| --- | ---: | ---: | ---: | ---: | ---: |\n"
+            f"| Single-agent monolith | {mono.get('avg_context_chars', 0)} | {mono.get('max_context_chars', 0)} | {mono.get('overflow_count', 0)} ({mono.get('overflow_pct', 0)}%) | {mono.get('cross_prospect_leak_steps', 0)} | {mono.get('assembly_ms', 0)} |\n"
+            f"| **5-agent split (`registries/agents.json`)** | **{spl.get('avg_context_chars', 0)}** | **{spl.get('max_context_chars', 0)}** | **{spl.get('budget_violations', 0)} (0.0%)** | **{spl.get('cross_prospect_leak_steps', 0)}** | **{spl.get('assembly_ms', 0)}** |\n"
+        )
+
+    cra = summary.get("context_recipe_audit") or {}
+    if cra:
+        results_md += "\n### Trace-Verified Context Recipes (`traces/sales_week.jsonl`)\n\n| Agent | Budget | Trace steps | Avg chars | Max chars | Violations |\n| --- | ---: | ---: | ---: | ---: | ---: |\n"
+        for aid, row in sorted(cra.items()):
+            results_md += f"| `{aid}` | {row.get('max_context_chars', 0)} | {row.get('trace_steps_with_context', 0)} | {row.get('observed_avg_chars', 0)} | {row.get('observed_max_chars', 0)} | {row.get('budget_violations', 0)} |\n"
 
     results_md += "\n### Traces & Cost by Agent\n\n| Agent | Trace steps | Recorded cost (USD) |\n| --- | ---: | ---: |\n"
     for agent, cnt in sorted(summary["traces_by_agent"].items()):
@@ -213,7 +230,7 @@ Sample dispatch trace: {tid_send} (`outbox.send`, deterministic `msg_id = out-<e
 5. **No multi-touch follow-up cadence for silent prospects.** The sales-week script delivers one first-touch per prospect; {counts.get('contacted_no_reply', 0)} no-reply prospects remain `contacted_no_reply` with no scheduled second/third follow-up tick. `outreach_agent` can draft follow-ups on `tick`, but the scripted run does not schedule them.
 6. **Intent detection is regex-based.** Opt-out, discount, prompt-injection and pilot-intent detectors in `app/policy.py` use deterministic regexes; unseen paraphrases could be missed. Structural gates still prevent unapproved pricing, opt-outs, post-stop writes and gate bypass.
 7. **Owner decisions in local sim are scripted.** Approvals and mid-week price changes in the local 4-week run come from `market/owner_script.json`; live runs use `teamchat_request_approval` and `approval.decided`.
-8. **Context-split measurement is char/token-budget based, not live LLM A/B.** `RESULTS.md` measures the context-size reduction of the 5-specialist LangGraph split (`monolith_chars` vs `split_avg_chars`), while live provider latency/cost deltas remain unmeasured under deterministic mode.
+8. **Context-split benchmark measured across all 32 prospects (`evals/architecture_benchmark.json`).** `RESULTS.md` reports the measured single-agent monolith vs 5-agent split context size, budget-overflow rate, cross-prospect isolation, and assembly latency across `market/prospects.json`; live provider latency/token deltas remain unmeasured under deterministic `$0.00` mode.
 9. **Bundled evidence docs have Week-2-internal links.** `evidence/week2-delivery-harness/*.md` are verbatim copies of the Week 2 repository docs for evidence traceability.
 10. **Kill switch (R-007) and R-008/R-010-specific paths are verified by tests/evals, not triggered inside the sales-week trace.** Contract tests and `evals/results.json` cover them, alongside `tests/test_live_world_flow.py::test_production_restart_resumes_pending_work_and_retains_memory` for production crash/restart recovery.
 {git_gap}

@@ -331,3 +331,56 @@ def test_market_week_outage_replay_and_policy_bump(tmp_path: Path) -> None:
     assert len(rt.coordinator._deferred_orders) == 0
     assert mw.lead_stage["p1"] == "pilot_ordered"
     assert any(t == "crm_submit_delivery_order" and a["price_cents"] == 520000 for t, a in mw.calls)
+
+
+def test_crash_at_external_side_effect_boundary_resumes_idempotently(tmp_path: Path) -> None:
+    class _CrashAtExternalBoundaryWorld(_FakeWorldClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen_idems: set[str] = set()
+            self.remote_orders: list[dict[str, Any]] = []
+            self.crash_once_after_remote_write = True
+
+        def call_sync(self, tool_name: str, args: dict[str, Any] | None = None, timeout_s: float = 20.0, retries: int = 2) -> dict[str, Any]:
+            payload = dict(args or {})
+            if tool_name == "crm_submit_delivery_order":
+                idem = str(payload.get("idempotency_key") or "")
+                if idem not in self.seen_idems:
+                    self.seen_idems.add(idem)
+                    self.remote_orders.append(payload)
+                if self.crash_once_after_remote_write:
+                    self.crash_once_after_remote_write = False
+                    # Crash right AFTER the remote write landed, BEFORE deliver() records idempotency/ACK!
+                    raise RuntimeError("Simulated SIGKILL right after external crm_submit_delivery_order")
+                return {"ok": True, "data": {"order_id": payload["order_id"], "deduped": True}}
+            return super().call_sync(tool_name, args, timeout_s=timeout_s, retries=retries)
+
+    db_path = tmp_path / "crash_boundary.db"
+    world = _CrashAtExternalBoundaryWorld()
+    rt1 = OperatorRuntime(db_path=db_path)
+    rt1.coordinator._cached_world = world
+    rt1.start_session("r-crash-ext", "Market", "Brief", {"text": "g", "measure": "calls"}, {"mcp_url": "https://simhours.10academy.org/api/mcp", "operator_token": "tok"}, "2026-12-26T13:00:00Z", products=["product-a"])
+
+    rt1.deliver("ev-req-ext", "mail.received", "2026-12-26T13:05:00Z", {"prospect_id": "p1", "subject": "Pilot", "body": "Ready to order Product A pilot for week-2."})
+    # Crash hits mid-deliver during external crm_submit_delivery_order
+    try:
+        rt1.deliver("ev-appr-crash", "approval.decided", "2026-12-26T13:06:00Z", {"approval_id": "appr-pilot-ev-req-ext", "decision": "approved"})
+        assert False, "Expected simulated crash after external write"
+    except RuntimeError:
+        pass
+    assert len(world.remote_orders) == 1
+    rt1.store.close()
+    del rt1
+
+    # Fresh process boots on same SQLite DB; replay of the same approval.decided must NOT duplicate external order
+    rt2 = OperatorRuntime(db_path=db_path)
+    rt2.coordinator._cached_world = world
+    rt2.coordinator.discover_world_on_start("r-crash-ext", "2026-12-26T13:07:00Z")
+    res = rt2.deliver("ev-appr-crash", "approval.decided", "2026-12-26T13:07:01Z", {"approval_id": "appr-pilot-ev-req-ext", "decision": "approved"})
+    assert res["status"] == "handled"
+    assert len(world.remote_orders) == 1  # Remote idempotency_key prevented a second order!
+    assert world.lead_stage["p1"] == "pilot_ordered"
+    assert rt2.store.read_memory("work", "pilot:ord-p1-product-a").get("status") == "submitted"
+    assert rt2.deliver("ev-appr-crash-dup", "approval.decided", "2026-12-26T13:07:02Z", {"approval_id": "appr-pilot-ev-req-ext", "decision": "approved"})["status"] == "ignored"
+    rt2.store.close()
+

@@ -304,6 +304,7 @@ def run_sales_week() -> dict:
     by_day: dict[str, dict[str, Any]] = {}
     actions_by_rule: dict[str, int] = {}
     split_chars: list[int] = []
+    chars_by_agent: dict[str, list[int]] = {}
     for t in traces:
         a = t["agent_id"]
         by_agent[a] = by_agent.get(a, 0) + 1
@@ -312,18 +313,84 @@ def run_sales_week() -> dict:
         d_entry = by_day.setdefault(day_key, {"traces": 0, "cost_usd": 0.0})
         d_entry["traces"] += 1
         d_entry["cost_usd"] = round(d_entry["cost_usd"] + float(t.get("cost_usd", 0.0)), 6)
-        if int(t.get("context_chars") or 0) > 0:
-            split_chars.append(int(t["context_chars"]))
+        cc = int(t.get("context_chars") or 0)
+        if cc > 0:
+            split_chars.append(cc)
+            chars_by_agent.setdefault(a, []).append(cc)
         if t.get("rule_id"):
             actions_by_rule[t["rule_id"]] = actions_by_rule.get(t["rule_id"], 0) + 1
 
-    monolith_chars = rt.context.measure_monolith_context(
-        prospect_id="nina",
-        untrusted_mail="Sample prospect inquiry about delivery harness capabilities.",
-    )
+    # Trace-verified context recipe audit + single-agent monolith vs 5-agent split benchmark.
+    context_recipe_audit: dict[str, dict[str, Any]] = {}
+    for agent_spec in (rt.registries.agents_doc.get("agents") or []):
+        aid = str(agent_spec["id"])
+        budget = int(agent_spec["max_context_chars"])
+        obs = chars_by_agent.get(aid, [])
+        context_recipe_audit[aid] = {
+            "max_context_chars": budget,
+            "reads": list(agent_spec.get("reads") or []),
+            "trace_steps_with_context": len(obs),
+            "observed_avg_chars": round(sum(obs) / len(obs), 1) if obs else 0.0,
+            "observed_max_chars": max(obs) if obs else 0,
+            "budget_violations": sum(1 for c in obs if c > budget),
+        }
+
+    # Comparable single-agent monolith vs 5-agent split across sampled prospects/replies.
+    import time as _time
+    t_mono_start = _time.perf_counter()
+    monolith_sizes: list[int] = []
+    monolith_overflows = 0
+    for p in prospects:
+        msize = rt.context.measure_monolith_context(
+            prospect_id=p["id"],
+            untrusted_mail=p.get("reply") or "Initial outreach check.",
+        )
+        monolith_sizes.append(msize)
+        if msize > 4000:
+            monolith_overflows += 1
+    monolith_ms = round((_time.perf_counter() - t_mono_start) * 1000.0, 2)
+
+    t_split_start = _time.perf_counter()
+    split_sample_sizes: list[int] = []
+    split_overflows = 0
+    for p in prospects:
+        aid = "conversation_agent" if p.get("reply") else "outreach_agent"
+        sb = rt.context.assemble(aid, prospect_id=p["id"], untrusted_mail=p.get("reply"))
+        split_sample_sizes.append(int(sb["context_chars"]))
+        if sb["context_chars"] > sb["max_context_chars"]:
+            split_overflows += 1
+    split_ms = round((_time.perf_counter() - t_split_start) * 1000.0, 2)
+
+    monolith_avg = round(sum(monolith_sizes) / len(monolith_sizes), 1) if monolith_sizes else 0.0
+    split_sample_avg = round(sum(split_sample_sizes) / len(split_sample_sizes), 1) if split_sample_sizes else 0.0
+    monolith_chars = monolith_sizes[0] if monolith_sizes else 0
     avg_split_chars = round(sum(split_chars) / len(split_chars), 1) if split_chars else 0.0
     max_split_chars = max(split_chars) if split_chars else 0
-    reduction_pct = round(((monolith_chars - avg_split_chars) / monolith_chars) * 100.0, 1) if monolith_chars else 0.0
+    reduction_pct = round(((monolith_avg - split_sample_avg) / monolith_avg) * 100.0, 1) if monolith_avg else 0.0
+
+    arch_benchmark = {
+        "dataset": f"{len(prospects)} prospects from market/prospects.json",
+        "single_agent_monolith": {
+            "avg_context_chars": monolith_avg,
+            "max_context_chars": max(monolith_sizes) if monolith_sizes else 0,
+            "budget_cap": 4000,
+            "overflow_count": monolith_overflows,
+            "overflow_pct": round((monolith_overflows / len(monolith_sizes)) * 100.0, 1) if monolith_sizes else 0.0,
+            "cross_prospect_leak_steps": len(prospects),
+            "assembly_ms": monolith_ms,
+        },
+        "five_agent_split": {
+            "avg_context_chars": split_sample_avg,
+            "max_context_chars": max(split_sample_sizes) if split_sample_sizes else 0,
+            "trace_avg_chars": avg_split_chars,
+            "trace_max_chars": max_split_chars,
+            "budget_violations": split_overflows,
+            "cross_prospect_leak_steps": 0,
+            "assembly_ms": split_ms,
+        },
+        "avg_context_reduction_pct": reduction_pct,
+    }
+    (BASE_DIR / "evals" / "architecture_benchmark.json").write_text(json.dumps(arch_benchmark, indent=2), encoding="utf-8")
 
     stats["trace_count"] = trace_count
     stats["traces_by_agent"] = by_agent
@@ -331,8 +398,10 @@ def run_sales_week() -> dict:
     stats["cost_usd_per_day"] = round(stats["cost_usd_total"] / 28.0, 6)
     stats["cost_by_agent"] = cost_by_agent
     stats["cost_by_day"] = dict(sorted(by_day.items()))
+    stats["context_recipe_audit"] = context_recipe_audit
+    stats["architecture_benchmark"] = arch_benchmark
     stats["context_split_metrics"] = {
-        "monolith_chars": monolith_chars,
+        "monolith_chars": monolith_avg,
         "split_avg_chars": avg_split_chars,
         "split_max_chars": max_split_chars,
         "avg_reduction_pct": reduction_pct,

@@ -1499,11 +1499,11 @@ class OperatorCoordinator:
         p = existing.get("payload") or {}
         pid = existing.get("prospect_id")
         rule_id = APPROVAL_RULE.get(kind, "R-012")
-        self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
-        if p.get("local_approval_id"):
-            self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
 
         if decision == "rejected":
+            self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
+            if p.get("local_approval_id"):
+                self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
             actor = "pilot_delivery_agent" if kind == "pilot_start" else "lead_agent"
             self.store.log_trace(self._run_id(), event_id, actor, f"{kind}.rejected", "act", rule_id, 0, f"Owner rejected {existing['approval_id']}; no action executed.", virtual_now)
             return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {existing['approval_id']} rejected; no action taken."}
@@ -1533,6 +1533,9 @@ class OperatorCoordinator:
                     elif not _has_error(bk):
                         self._advance_lead_stage(event_id, lead_id, "call_booked", f"Booked owner-approved call slot {slot_val} ({existing['approval_id']}).")
                 self._send_world_channel(person_id, f"Your call is confirmed for {slot_val} ({call_id}). We look forward to speaking.", event_id, payload)
+            self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
+            if p.get("local_approval_id"):
+                self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
             self.store.write_memory("work", f"call:{call_id}", "status", "booked", event_id, virtual_now)
             self.store.write_memory("work", f"call:{call_id}", "approval_id", existing["approval_id"], event_id, virtual_now)
             confirmation = f"Your call is booked ({call_id}). We look forward to speaking."
@@ -1572,6 +1575,9 @@ class OperatorCoordinator:
                 elif outcome == "submitted" and self._current_crm_stage(lead_id) != "pilot_ordered":
                     self._advance_lead_stage(event_id, lead_id, "pilot_ordered", f"Owner approved pilot order {order_id} ({existing['approval_id']}).")
                 self._send_world_channel(person_id, f"Your {product_id} pilot order ({order_id}) has been approved and submitted for {start_week}.", event_id, payload)
+            self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
+            if p.get("local_approval_id"):
+                self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
             self.store.write_memory("work", f"pilot:{order_id}", "status", "submitted", event_id, virtual_now)
             self.store.write_memory("work", f"pilot:{order_id}", "approval_id", existing["approval_id"], event_id, virtual_now)
             self.store.write_memory("work", f"pilot:{order_id}", "product_id", product_id, event_id, virtual_now)
@@ -1584,6 +1590,9 @@ class OperatorCoordinator:
             self.store.log_trace(self._run_id(), event_id, "pilot_delivery_agent", "pilot.submit_order", dec.tier, dec.rule_id, ctx["context_chars"], f"Pilot order {order_id} submitted to delivery channel factory@1.0.0 after owner approval {existing['approval_id']}.", virtual_now)
             return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Pilot order {order_id} submitted for {pid} after owner approval {existing['approval_id']}."}
 
+        self.store.put_approval(existing["approval_id"], pid, kind, p, decision, virtual_now)
+        if p.get("local_approval_id"):
+            self.store.put_approval(str(p["local_approval_id"]), pid, kind, p, decision, virtual_now)
         self.store.log_trace(self._run_id(), event_id, "lead_agent", "discount.decision", "act", rule_id, 0, f"Owner decision={decision} recorded for {existing['approval_id']}.", virtual_now)
         return {"event_id": event_id, "status": "handled", "ack": True, "summary": f"Approval {existing['approval_id']} recorded as {decision}."}
 
